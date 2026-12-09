@@ -84,6 +84,43 @@ python main.py --problem_name [PROBLEM_NAME] \
 
 * Available problem names for datasets: `oscillator1`, `oscillator2`, `bactgrow`, `stressstrain`
 
+### Optional literature RAG
+
+Pass `--use_rag` to retrieve technical passages from arXiv and add them to the
+equation-generation prompt. Retrieval uses a local TF-IDF index; the arXiv
+corpus is cached under `~/.cache/llmsr/rag/` and retrieved sources are recorded
+as `rag_sources.json` in the run's log directory. The first RAG run for a
+problem requires internet access. If arXiv is unavailable, an existing cache is
+used; without a usable cache, the run exits with an error rather than silently
+continuing without literature context. RAG is disabled by default.
+
+For example:
+
+```
+python main.py --problem_name oscillator1 \
+                   --spec_path ./specs/specification_oscillator1_numpy.txt \
+                   --log_path ./logs/oscillator1_rag \
+                   --use_rag
+```
+
+For `oscillator1`, the benchmark paper that publishes the target equation
+(`arXiv:2404.18400`) and passages reproducing that equation are excluded from
+retrieval to avoid answer leakage in discovery experiments. Quantum-device
+papers are also filtered from this classical-mechanics task, and at most one
+passage per article is included to keep the context diverse.
+
+To compare RAG off/on for `oscillator1`, use the same seed, model, and log
+budget (the default is 10,000 samples) and separate log directories:
+
+```
+python main.py --problem_name oscillator1 --spec_path ./specs/specification_oscillator1_numpy.txt --log_path ./logs/oscillator1_seed7_base --seed 7
+python main.py --problem_name oscillator1 --spec_path ./specs/specification_oscillator1_numpy.txt --log_path ./logs/oscillator1_seed7_rag --seed 7 --use_rag
+```
+
+Repeat with several seeds. Compare the best train scores and inspect the
+retrieved passages in each `rag_sources.json`; evaluate discovered equations on
+the ID/OOD CSVs before interpreting an improvement as generalization.
+
 For more example scripts, check `run_llmsr.sh`. 
 
 

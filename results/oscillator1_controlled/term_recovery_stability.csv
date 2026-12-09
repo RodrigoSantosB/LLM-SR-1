@@ -1,0 +1,11 @@
+method,termo verdadeiro,sementes que recuperaram,total de seeds com expressão analisável,frequência
+PySR,sin(x),1,5,0.2
+PySR,v^3,1,5,0.2
+PySR,x^3,1,5,0.2
+PySR,x*v,0,5,0.0
+PySR,x*cos(x),0,5,0.0
+gplearn,sin(x),0,5,0.0
+gplearn,v^3,0,5,0.0
+gplearn,x^3,0,5,0.0
+gplearn,x*v,0,5,0.0
+gplearn,x*cos(x),0,5,0.0

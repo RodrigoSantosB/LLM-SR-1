@@ -1,0 +1,15 @@
+Tabela 1 — NMSE (menor é melhor)
+Referência: Shojaee et al., LLM-SR (arXiv:2404.18400v3).
+
+Benchmark                          Oscillation 1           Oscillation 2           E. coli growth        Stress-Strain        
+Split                                         ID       OOD            ID       OOD             ID    OOD            ID     OOD
+GPlearn                                   0.0155    0.5567        0.7551     3.188          1.081  1.039        0.1063  0.4091
+NeSymReS                                  0.0047    0.5377        0.2488    0.6472            N/A    N/A        0.7928  0.6377
+E2E                                       0.0082    0.3722        0.1401    0.1911         0.6321  1.447        0.2262  0.5867
+DSR                                       0.0087    0.2454         0.058    0.1945         0.9451  2.429        0.3326   1.108
+uDSR                                      0.0003    0.0007        0.0032    0.0015         0.3322  5.458        0.0502  0.1761
+PySR                                      0.0009    0.3106        0.0002    0.0098         0.0376  1.014        0.0331  0.1304
+LLM-SR (Mixtral)                        7.89e-08    0.0002         0.003    0.0291         0.0026 0.0037        0.0162  0.0946
+LLM-SR (GPT-3.5)                        4.65e-07    0.0005      2.12e-07  3.81e-05         0.0214 0.0264         0.021  0.0516
+LLM-SR (meus experimentos sem RAG)     8.615e-08 0.0001733     9.619e-10 1.377e-10         0.2774  27.19       0.02909 0.09925
+LLM-SR (meus experimentos com RAG)     4.908e-08 0.0002082      0.001362   0.00606         0.5997  5.657       0.02349 0.08784

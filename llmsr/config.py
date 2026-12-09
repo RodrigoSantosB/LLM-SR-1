@@ -54,6 +54,10 @@ class Config:
        samples_per_prompt (int): Number of hypotheses per prompt
        evaluate_timeout_seconds (int): Hypothesis evaluation timeout
        use_api (bool): API usage flag
+       use_rag (bool): Retrieve technical literature before sampling
+       problem_name (str): Benchmark name used to select the literature query
+       rag_log_dir (str | None): Directory where retrieved sources are recorded
+       rag_cache_dir (str | None): Local literature cache directory
    """
     experience_buffer: ExperienceBufferConfig = dataclasses.field(default_factory=ExperienceBufferConfig)
     num_samplers: int = 1 
@@ -62,6 +66,10 @@ class Config:
     evaluate_timeout_seconds: int = 30  
     use_api: bool = False
     api_model: str = "gpt-3.5-turbo"
+    use_rag: bool = False
+    problem_name: str = "oscillator1"
+    rag_log_dir: str | None = None
+    rag_cache_dir: str | None = None
 
 
 @dataclasses.dataclass()

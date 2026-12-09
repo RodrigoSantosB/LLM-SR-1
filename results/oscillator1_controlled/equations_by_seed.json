@@ -1,0 +1,72 @@
+[
+  {
+    "method":"PySR",
+    "seed":7,
+    "equation":"(x * (x * -0.32194984)) * cos(x * 0.7289492)",
+    "terms":"",
+    "complexity":10
+  },
+  {
+    "method":"gplearn",
+    "seed":7,
+    "equation":"mul(-0.281, x)",
+    "terms":"",
+    "complexity":3
+  },
+  {
+    "method":"PySR",
+    "seed":17,
+    "equation":"(sin(x) - (v + x)) * ((v - x) * ((v - x) * 0.09157643))",
+    "terms":"v^3;x^3",
+    "complexity":16
+  },
+  {
+    "method":"gplearn",
+    "seed":17,
+    "equation":"mul(mul(mul(mul(mul(cos(x), mul(0.420, x)), mul(cos(x), mul(0.420, x))), mul(cos(x), mul(0.420, x))), mul(cos(x), mul(0.420, x))), mul(cos(x), cos(x)))",
+    "terms":"",
+    "complexity":33
+  },
+  {
+    "method":"PySR",
+    "seed":23,
+    "equation":"((sin(-0.6371521 - sin(x)) \/ -2.6474156) * (x - 1.6942164)) * (x - sin(x))",
+    "terms":"",
+    "complexity":16
+  },
+  {
+    "method":"gplearn",
+    "seed":23,
+    "equation":"mul(x, -0.176)",
+    "terms":"",
+    "complexity":3
+  },
+  {
+    "method":"PySR",
+    "seed":42,
+    "equation":"sin(x - sin(x)) - ((x - sin(x)) * 0.7451138)",
+    "terms":"sin(x)",
+    "complexity":12
+  },
+  {
+    "method":"gplearn",
+    "seed":42,
+    "equation":"mul(cos(x), mul(mul(-0.179, mul(mul(cos(x), mul(mul(-0.179, mul(mul(-0.179, mul(mul(cos(x), mul(mul(-0.179, mul(cos(div(add(cos(-0.035), cos(x)), mul(-0.179, x))), x)), x)), x)), x)), x)), x)), x))",
+    "terms":"",
+    "complexity":41
+  },
+  {
+    "method":"PySR",
+    "seed":101,
+    "equation":"((((sin(x) * (x + -4.218141)) + x) + x) * x) * 0.14315808",
+    "terms":"",
+    "complexity":14
+  },
+  {
+    "method":"gplearn",
+    "seed":101,
+    "equation":"0.001",
+    "terms":"",
+    "complexity":1
+  }
+]
