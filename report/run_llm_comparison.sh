@@ -8,10 +8,17 @@
 #         ORGS="1 2 3 4"     organisations to run
 #         VARIANTS="norag rag"
 #         PORT=8080          llama-server port (must be free; only one server at a time)
+#         LOG_ROOT=...       where run directories go (default: OTFT-SR/logs). Budgets above 100
+#                            must use their own folder, e.g. OTFT-SR/logs/budget1k or budget10k,
+#                            so the 100-sample runs in OTFT-SR/logs are never touched.
+#         RUN_TAG=""         optional suffix appended to each run directory name
+#         DRY_RUN=1          only list the run directories and commands; no server is started
+#         NGL=99|fit         passed through to ~/llm/mistral7b.sh (fit = partial GPU offload)
 #
-# Logs go to OTFT-SR/logs/org{N}_{model}_{norag|rag}_s{seed}. Runs whose log dir already
+# Logs go to $LOG_ROOT/org{N}_{model}_{norag|rag}_s{seed}${RUN_TAG}. Runs whose log dir already
 # holds >= MAX_SAMPLES sample files are skipped (resumable); an incomplete dir is moved
-# aside to <dir>.incomplete-<timestamp> and the run is redone.
+# aside to <dir>.incomplete-<timestamp> and the run is redone from zero (LLM-SR cannot resume
+# a run midway). See report/PIPELINE_OTFT_BUDGETS.md.
 set -euo pipefail
 
 MODEL_KEY="${1:-}"
@@ -31,8 +38,16 @@ ORGS="${ORGS:-1 2 3 4}"
 VARIANTS="${VARIANTS:-norag rag}"
 PORT="${PORT:-8080}"
 BASE_URL="http://127.0.0.1:${PORT}/v1"
-LOG_ROOT="$OTFT_DIR/logs"
-mkdir -p "$LOG_ROOT"
+DEFAULT_LOG_ROOT="$OTFT_DIR/logs"
+LOG_ROOT="${LOG_ROOT:-$DEFAULT_LOG_ROOT}"
+RUN_TAG="${RUN_TAG:-}"
+DRY_RUN="${DRY_RUN:-0}"
+if [ "$MAX_SAMPLES" -gt 100 ] && [ "$(realpath -m "$LOG_ROOT")" = "$(realpath -m "$DEFAULT_LOG_ROOT")" ]; then
+  echo "MAX_SAMPLES=$MAX_SAMPLES would write next to the 100-sample runs in $DEFAULT_LOG_ROOT." >&2
+  echo "Set LOG_ROOT to a separate folder, e.g. LOG_ROOT=$OTFT_DIR/logs/budget1k" >&2
+  exit 2
+fi
+[ "$DRY_RUN" = 1 ] || mkdir -p "$LOG_ROOT"
 SERVER_LOG="$LOG_ROOT/llama_server_${MODEL_KEY}_$(date +%Y%m%d_%H%M%S).log"
 
 if curl -sf -m 2 "http://127.0.0.1:${PORT}/health" >/dev/null 2>&1; then
@@ -55,7 +70,7 @@ PENDING=()
 for seed in $SEEDS; do
   for org in $ORGS; do
     for variant in $VARIANTS; do
-      log_dir="$LOG_ROOT/org${org}_${MODEL_KEY}_${variant}_s${seed}"
+      log_dir="$LOG_ROOT/org${org}_${MODEL_KEY}_${variant}_s${seed}${RUN_TAG}"
       if [ "$(count_samples "$log_dir")" -ge "$MAX_SAMPLES" ]; then
         echo "skip (complete): $log_dir"
       else
@@ -65,6 +80,16 @@ for seed in $SEEDS; do
   done
 done
 [ "${#PENDING[@]}" -gt 0 ] || { echo "All runs complete."; exit 0; }
+
+if [ "$DRY_RUN" = 1 ]; then
+  echo "DRY RUN: $MODEL_KEY, MAX_SAMPLES=$MAX_SAMPLES, LOG_ROOT=$LOG_ROOT"
+  for item in "${PENDING[@]}"; do
+    IFS='|' read -r org variant seed <<<"$item"
+    rag=""; [ "$variant" = rag ] && rag=" --use-rag"
+    echo "  $LOG_ROOT/org${org}_${MODEL_KEY}_${variant}_s${seed}${RUN_TAG}  <-  $(runner_for "$org") --model $MODEL_ALIAS --max-samples $MAX_SAMPLES --seed $seed$rag"
+  done
+  exit 0
+fi
 
 echo "Starting $SERVER_SCRIPT on port $PORT (log: $SERVER_LOG)"
 PORT="$PORT" setsid "$SERVER_SCRIPT" -np 4 >"$SERVER_LOG" 2>&1 &
@@ -90,7 +115,7 @@ echo "Server healthy."
 FAILED=0
 for item in "${PENDING[@]}"; do
   IFS='|' read -r org variant seed <<<"$item"
-  log_dir="$LOG_ROOT/org${org}_${MODEL_KEY}_${variant}_s${seed}"
+  log_dir="$LOG_ROOT/org${org}_${MODEL_KEY}_${variant}_s${seed}${RUN_TAG}"
   if [ -d "$log_dir" ]; then
     mv "$log_dir" "${log_dir}.incomplete-$(date +%Y%m%d_%H%M%S)"
   fi

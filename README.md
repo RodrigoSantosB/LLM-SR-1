@@ -128,6 +128,9 @@ its `Fsat` / `q^L` structure, are excluded.
 
 ### Local OpenAI-compatible servers (llama.cpp `llama-server`)
 
+Batch runs on the synthetic p-OTFT devices (100, 1K or 10K samples, with and without RAG) and how
+their results reach the paper are documented in [report/PIPELINE_OTFT_BUDGETS.md](report/PIPELINE_OTFT_BUDGETS.md).
+
 Any OpenAI-compatible chat server can be used with `--llm_backend openai`
 (the default `legacy` backend keeps the original `llm_engine` / OpenAI-API behaviour).
 Start a server, e.g. `~/llm/qwen4.sh -np 4` or `~/llm/mistral7b.sh`

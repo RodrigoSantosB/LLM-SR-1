@@ -2,7 +2,15 @@
 
 Usage (from anywhere)::
 
-    python LLM-SR/report/build_paper_assets.py [--all-benchmark-runs]
+    python LLM-SR/report/build_paper_assets.py [--all-benchmark-runs] [--paper-dir DIR]
+
+Output goes to ``--paper-dir`` (default: ``Symbolic_Regression_OverLeaf_v2``, the working copy of
+the paper). ``Symbolic_Regression_OverLeaf`` is the frozen third-phase version (commit ab07ac0f)
+and is only written when passed explicitly.
+
+Larger p-OTFT budgets (see report/PIPELINE_OTFT_BUDGETS.md) live in ``OTFT-SR/logs/budget1k``
+and ``OTFT-SR/logs/budget10k``; their rows, comparison table and convergence figure appear
+automatically once those log directories exist.
 
 No LLM is called: every number comes from the ``samples_*.json`` logs, the
 benchmark CSVs and the archived p-OTFT results in the sibling ``OTFT-SR`` repo.
@@ -42,7 +50,8 @@ from scipy.stats import ks_2samp  # noqa: E402
 REPORT = E.REPORT_DIR
 ROOT = E.LLMSR_ROOT
 OTFT = E.OTFT_ROOT
-PAPER = ROOT / "Symbolic_Regression_OverLeaf"
+PAPER_DEFAULT = "Symbolic_Regression_OverLeaf_v2"  # working copy; the original folder is frozen
+PAPER = ROOT / PAPER_DEFAULT
 TABS = PAPER / "tabs"
 FIGS = PAPER / "images" / "results"
 AUDIT = REPORT / "out"
@@ -90,6 +99,7 @@ class OtftRun:
     in_figures: bool = False  # only the reference run is drawn in the figures
     model: str | None = None  # set for the new LLM x RAG comparison runs
     rag: bool | None = None
+    budget: int = 100  # requested samples per run
 
 
 ARCHIVED = {
@@ -100,8 +110,22 @@ ARCHIVED = {
 }
 
 
-def _new_runs(model: str, rag: str) -> dict:
-    return {org: OTFT / "logs" / f"org{org[-1]}_{model}_{rag}_s7" for org in ORGS}
+def _new_runs(model: str, rag: str, budget: int = 100, seed: int = 7) -> dict:
+    sub = {100: "", 1000: "budget1k", 10000: "budget10k"}[budget]
+    root = OTFT / "logs" / sub if sub else OTFT / "logs"
+    return {org: root / f"org{org[-1]}_{model}_{rag}_s{seed}" for org in ORGS}
+
+
+BUDGET_LABEL = {100: "", 1000: "1K", 10000: "10K"}
+MODELS = (("mistral7b", "Mistral-7B"), ("qwen4", "Qwen4-35B-A3B"))
+
+
+def _budget_runs(budget: int) -> list:
+    """Comparison runs (model x RAG) for a sample budget; skipped later if their logs are absent."""
+    tag = f"{BUDGET_LABEL[budget]}, " if BUDGET_LABEL[budget] else ""
+    return [OtftRun(f"LLM-SR ({name}, {tag}{'RAG' if rag == 'rag' else 'no RAG'})",
+                    logs=_new_runs(key, rag, budget), model=name, rag=(rag == "rag"), budget=budget)
+            for key, name in MODELS for rag in ("norag", "rag")]
 
 
 OTFT_RUNS: list[OtftRun] = [
@@ -111,11 +135,10 @@ OTFT_RUNS: list[OtftRun] = [
         archived={org: OTFT / "results" / f"{d}_curves" for org, d in ARCHIVED.items()},
         in_figures=True,
     ),
-    # New runs (added when their log directories exist):
-    OtftRun("LLM-SR (Mistral-7B, no RAG)", logs=_new_runs("mistral7b", "norag"), model="Mistral-7B", rag=False),
-    OtftRun("LLM-SR (Mistral-7B, RAG)", logs=_new_runs("mistral7b", "rag"), model="Mistral-7B", rag=True),
-    OtftRun("LLM-SR (Qwen4-35B-A3B, no RAG)", logs=_new_runs("qwen4", "norag"), model="Qwen4-35B-A3B", rag=False),
-    OtftRun("LLM-SR (Qwen4-35B-A3B, RAG)", logs=_new_runs("qwen4", "rag"), model="Qwen4-35B-A3B", rag=True),
+    # New runs (added when their log directories exist): 100 samples, then larger budgets.
+    *_budget_runs(100),
+    *_budget_runs(1000),
+    *_budget_runs(10000),
 ]
 OTFT_MAX_NPARAMS = 12
 BASELINES = ("PySR", "gplearn", "DEAP")
@@ -831,7 +854,8 @@ def build_equation_figures(records: list[dict], baselines: dict, data: dict) -> 
     # Qwen4 program per device: the Qwen4 run (no RAG / RAG) with the best *training* score
     qwen = {}
     for r in records:
-        if r["run"].model == "Qwen4-35B-A3B" and r.get("best_score") is not None:
+        if (r["run"].model == "Qwen4-35B-A3B" and r["run"].budget == 100
+                and r.get("best_score") is not None):
             if r["org"] not in qwen or r["best_score"] > qwen[r["org"]]["best_score"]:
                 qwen[r["org"]] = r
     num = lambda v: _num_tex(float(v))  # noqa: E731
@@ -980,9 +1004,13 @@ def _run_minutes(man: dict) -> float:
     return (t1 - t0).total_seconds() / 60.0
 
 
-def build_llm_comparison(records: list[dict]) -> None:
+def _budget_suffix(budget: int) -> str:
+    return "" if budget == 100 else f"_{BUDGET_LABEL[budget].lower()}"
+
+
+def build_llm_comparison(records: list[dict], budget: int = 100) -> None:
     """2x2 table: model x RAG, valid fraction per device, run time, median NMSE and wins."""
-    comp = [run for run in OTFT_RUNS if run.model is not None]
+    comp = [run for run in OTFT_RUNS if run.model is not None and run.budget == budget]
     by_run = {run.label: {r["org"]: r for r in records if r["run"] is run} for run in comp}
     if not any(len(v) == len(ORGS) for v in by_run.values()):
         return
@@ -993,7 +1021,7 @@ def build_llm_comparison(records: list[dict]) -> None:
         if cand:
             wins[min(cand)[1]] += 1
     lines = [
-        "% LLM x RAG comparison on the synthetic p-OTFTs (seed 7, 100 requested samples per device).",
+        f"% LLM x RAG comparison on the synthetic p-OTFTs (seed 7, {budget} requested samples per device).",
         "% Columns: Model & RAG & valid % Org1..Org4 & mean run time (min) & median NMSE ID & median NMSE OOD & devices with lowest OOD NMSE among the four configurations.",
         "% Generated by report/build_paper_assets.py",
     ]
@@ -1012,10 +1040,10 @@ def build_llm_comparison(records: list[dict]) -> None:
                        f"{wins[run.label]}/4"])
     for r in rows:
         lines.append(" & ".join(r) + r" \\")
-    _write(TABS / "tab_llm_comparison.tex", "\n".join(lines) + "\n")
+    _write(TABS / f"tab_llm_comparison{_budget_suffix(budget)}.tex", "\n".join(lines) + "\n")
 
 
-def build_llm_convergence(records: list[dict], data: dict) -> None:
+def build_llm_convergence(records: list[dict], data: dict, budget: int = 100) -> None:
     """Best-so-far train NMSE per device for the four new configurations (+ original run)."""
     styles = {
         ("Mistral-7B", False): dict(color="#e8512a", ls="--"),
@@ -1023,7 +1051,8 @@ def build_llm_convergence(records: list[dict], data: dict) -> None:
         ("Qwen4-35B-A3B", False): dict(color="#1f6fd1", ls="--"),
         ("Qwen4-35B-A3B", True): dict(color="#1f6fd1", ls="-"),
     }
-    sel = [r for r in records if r["run"].model is not None or r["run"].in_figures]
+    sel = [r for r in records
+           if (r["run"].model is not None and r["run"].budget == budget) or r["run"].in_figures]
     if not any(r["run"].model is not None for r in sel):
         return
     fig, axes = plt.subplots(1, 4, figsize=(TEXTWIDTH, 2.2), sharey=True)
@@ -1043,7 +1072,7 @@ def build_llm_convergence(records: list[dict], data: dict) -> None:
                 lab = f"{run.model}, {'RAG' if run.rag else 'no RAG'}"
             ax.plot(idx[ok], best[ok] / var_y, drawstyle="steps-post", lw=1.0, label=lab, **st)
         ax.set_yscale("log")
-        ax.set_xlim(0, 100)
+        ax.set_xlim(0, budget)
         ax.set_title(org)
         ax.set_xlabel("Sample index")
     axes[0].set_ylabel("Best-so-far train NMSE")
@@ -1051,7 +1080,7 @@ def build_llm_convergence(records: list[dict], data: dict) -> None:
     fig.tight_layout(w_pad=0.6)
     fig.subplots_adjust(top=0.78)
     fig.legend(handles, labels, loc="upper center", ncol=5, bbox_to_anchor=(0.5, 1.0))
-    _save(fig, "fig_llm_convergence.pdf")
+    _save(fig, f"fig_llm_convergence{_budget_suffix(budget)}.pdf")
 
 
 def _tex_escape(s: str) -> str:
@@ -1104,7 +1133,15 @@ def main() -> None:
     ap.add_argument("--all-benchmark-runs", action="store_true",
                     help="also re-evaluate every local benchmark run (audit CSV in report/out/)")
     ap.add_argument("--skip-osc1", action="store_true", help="skip the (slower) Oscillation 1 refits")
+    ap.add_argument("--paper-dir", default=PAPER_DEFAULT,
+                    help="paper folder inside LLM-SR/ to write into (default: %(default)s; "
+                         "Symbolic_Regression_OverLeaf is the frozen third-phase version)")
     args = ap.parse_args()
+    global PAPER, TABS, FIGS
+    PAPER = ROOT / args.paper_dir
+    TABS, FIGS = PAPER / "tabs", PAPER / "images" / "results"
+    if not (PAPER / "terceira_fase.tex").is_file():
+        sys.exit(f"paper folder not found: {PAPER}")
     warnings.filterwarnings("ignore")
     FIGS.mkdir(parents=True, exist_ok=True)
 
@@ -1118,8 +1155,9 @@ def main() -> None:
     if not args.skip_osc1:
         osc1 = build_osc1()
         build_convergence(osc1, records, data)
-    build_llm_comparison(records)
-    build_llm_convergence(records, data)
+    for budget in (100, 1000, 10000):
+        build_llm_comparison(records, budget)
+        build_llm_convergence(records, data, budget)
     build_run_config()
     if args.all_benchmark_runs:
         summarize_benchmark_runs()
