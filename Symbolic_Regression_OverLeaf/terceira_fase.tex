@@ -1,0 +1,761 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+\usepackage[utf8]{inputenc}
+%\usepackage[brazil]{babel}
+\usepackage{cite}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{url}
+\usepackage{array}
+\usepackage{multirow}
+\usepackage{comment}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{positioning, arrows.meta, shapes.geometric}
+\usepackage{xurl}
+\usepackage{listings}
+\usepackage[most]{tcolorbox}
+\usepackage{adjustbox}
+% estilo dos programas LLM-SR nas figuras de equações (tabs/otft_equations*.tex)
+\lstdefinestyle{eqprog}{
+    language=Python,
+    basicstyle=\ttfamily\fontsize{6.3}{7.4}\selectfont,
+    keywordstyle=\color{blue!60!black},
+    commentstyle=\color{green!40!black},
+    columns=fullflexible,
+    keepspaces=true,
+    showstringspaces=false,
+    breaklines=true,
+    breakatwhitespace=true,
+    frame=none,
+    xleftmargin=0pt,
+    xrightmargin=0pt,
+    aboveskip=0pt,
+    belowskip=2pt
+}
+% ou, se já usa hyperref:
+% \PassOptionsToPackage{hyphens}{url}
+% \usepackage{hyperref}
+
+% Pendências a preencher pela equipe (remover antes da entrega)
+\newcommand{\todo}[1]{\textcolor{red}{[TODO: #1]}}
+% linhas das tabelas geradas em tabs/ (\@@input é expansível dentro de tabular)
+\makeatletter
+\newcommand{\tabrows}[1]{\@@input tabs/#1.tex }
+\makeatother
+
+\begin{document}
+\title{Symbolic Regression via Large Language Models for Organic Thin-Film Transistor Modeling: An Evaluation on Synthetic Data}
+\author{
+\IEEEauthorblockN{Rodrigo Batista}
+\IEEEauthorblockA{Centro de Informática\\Universidade Federal de Pernambuco (UFPE)\\Recife, Brasil\thanks{Code, run logs, and the scripts that regenerate every table and figure: \protect\url{https://github.com/RodrigoSantosB/LLM-SR} (commit \texttt{c7277f2c}); synthetic p-OTFT data and runs: \protect\url{https://github.com/RodrigoSantosB/OTFT-SR-paper} (commit \texttt{c0f9e743}).}}
+\and
+\IEEEauthorblockN{Yasmin Soares}
+\IEEEauthorblockA{Centro de Informática\\Universidade Federal de Pernambuco (UFPE)\\Recife, Brasil}
+}
+\maketitle
+
+
+% ----------------------------------------------------------
+% Organização:
+% ABSTRACT,
+% ----------------------------------------------------------
+
+\begin{abstract}
+We reproduce LLM-SR, a symbolic regression method in which a large language model (LLM) writes equation skeletons as Python programs whose constants are fitted numerically, and adapt it to p-type organic thin-film transistors (p-OTFTs). In addition to the initial Oscillation~1 reproduction, we analyze 13 completed runs across the four original benchmarks, at verified budgets of 1{,}000 and 10{,}000 samples, with and without retrieval-augmented generation (RAG). Their NMSE varies substantially by benchmark and condition; the results are exploratory because each condition was run once. The local server configuration is not fully recorded, which limits exact reproducibility. For the transistor case we model $\log_{10}(|I_D|/\mathrm{A})$ as a function of $|V_{GS}|$ and $|V_{DS}|$ on synthetic transfer and output curves produced by a virtual-source simulator for four device parameterizations (Org1 to Org4). With a budget of 100 programs per device, the original LLM-SR run obtained lower out-of-domain error than PySR on Org1 and Org2 and higher error on Org3, and none of these methods fitted Org4 well. The selected expressions are low-order polynomial and rational surfaces in log space and do not recover the compact-model structure used by the simulator. We relate this to the absence of device physics in the prompt, the small budget, and a split in which several test curves nearly repeat training curves. In a second set of 16 runs with two locally served LLMs, Qwen4-35B-A3B produced more valid programs and lower out-of-domain error than Mistral-7B-Instruct on all four devices, wrote programs with a fitted threshold voltage, and was the only configuration with an Org4 out-of-domain NMSE below one; adding arXiv passages to the prompt lowered the error on some devices and raised it on others.
+\end{abstract}
+
+\begin{IEEEkeywords}
+symbolic regression, large language models, organic thin-film transistors, compact modeling, reproducibility
+\end{IEEEkeywords}
+
+\section{Introduction}
+\label{sec:intro}
+
+\begin{comment}
+
+    Our research converges the fields of Physics-Informed Symbolic Regression (PISR), the characterization of novel transistor materials, and LLMs. We hypothesize that building a symbolic regression pipeline without classical structural constraints, grounded in the generation of physico-mathematical hypotheses via LLMs, yields equations that are more robust and closely aligned with device phenomenology.
+
+    Rather than performing a mere empirical curve fitting, our findings demonstrate that the LLM-SR pipeline effectively acts as a highly accurate surrogate model for complex device simulators. By validating the algorithm's capability to navigate highly non-linear search spaces on synthetic data, this approach establishes the interpretable analytical infrastructure required to extract fundamental physical parameters from multidimensional real-world data in future stages.
+
+
+
+    Nosso trabalho reside na espaço de convergência entre Physics-Informed Symbolic Regression, o estudo de novos materiais para transistores e LLMs. A hipótese a ser estudada é que ao construir um pipeline de regressão simbólica sem as limitações de formato baseado na construção de hipóteses em linguagem natural via LLMs encontra-se equações candidatas mais robustas e mais
+
+    Ao invés de realizar um mero ajuste empírico de curvas, nossos achados demonstram que o pipeline LLM-SR atua efetivamente como um surrogate model de alta precisão para simuladores complexos de dispositivos. Ao validar a capacidade do algoritmo de navegar em espaços de busca altamente não-lineares em dados sintéticos, essa abordagem estabelece a infraestrutura analítica interpretável necessária para extrair parâmetros físicos fundamentais de dados reais multidimensionais em etapas futuras.
+
+\end{comment}
+
+Designing and fabricating new semiconductor devices remains expensive and slow \cite{article}, and with geometric scaling near its limits \cite{waldrop2016more} and silicon supply chains concentrated in few regions, alternative technologies have gained interest \cite{wang2026virtualization}.
+
+Post-silicon and flexible technologies such as organic thin-film transistors (OTFTs), graphene transistors, and two-dimensional semiconductors are among the alternatives \cite{irimia2014green, scandurra2023brief}. p-type OTFTs (p-OTFTs) suit large-area flexible electronics and can be built on biodegradable substrates for the ``Green Internet of Things'' \cite{torricelli2022green, guo2017current}. Their industrial use is still limited by how hard it is to model their electrical behavior, in particular the transfer characteristics ($I_D$--$V_{GS}$) across subthreshold, linear, and saturation regimes. Variations in organic semiconductors, dielectric interfaces, and fabrication processes make a unified compact model difficult to formulate \cite{guo2017current, Lima.Blawid.2019}. Virtual-source models simplify parameter extraction \cite{Lima.Blawid.2019}, but their Verilog-A implementations are slower than native SPICE models \cite{guo2017current}, and Technology Computer-Aided Design (TCAD) simulation is too costly for fast design-space exploration \cite{zhang2026pcgd}.
+
+Machine learning (ML) surrogate models have been proposed to speed up device simulation \cite{article, zhang2026pcgd}, but most of them map bias conditions to terminal currents without exposing the charge-transport physics behind the mapping \cite{meng2025physics, rudin2019stop, molnar2025}. Symbolic Regression (SR) is an alternative that returns closed-form expressions learned from data \cite{cranmer2020discovering, udrescu2020aib, makke2024interpretable}. Classical SR is usually built on evolutionary computation over operator trees, and on semiconductor data, where the drain current spans many orders of magnitude, it tends to produce bloated, overparameterized expressions or to converge prematurely \cite{kronberger2024symbolic, lacava2021contemporarysymbolicregressionmethods, KRONBERGER2025102413}.
+
+LLM-SR \cite{shojaee2025llm} replaces random tree mutations with an LLM that writes candidate equations as short Python functions, while a numerical optimizer fits their constants. The authors report lower error than classical SR on four scientific benchmarks in most cases, especially out of domain. This paper asks two questions. First, can the results of LLM-SR be reproduced with locally hosted open models? Second, what happens when the same pipeline, with minimal changes, is applied to p-OTFT current--voltage data?
+
+\begin{figure}[ht]
+    \centering
+    \includegraphics[width=0.7\linewidth]{images/theoretical_background/otft.jpg}
+    \caption{Schematic cross-sections of (a) a coplanar, and (b) a staggered OTFT. The dashed lines show the expected current paths.}
+    \label{fig:otft}
+\end{figure}
+
+The contributions are:
+\begin{itemize}
+    \item \textbf{Reproduction and expanded benchmark:} an Oscillation~1 reproduction and an analysis of 23 local runs across all four original benchmarks, including 1K/10K run-labeled budgets and optional RAG, compared with the paper's results.
+    \item \textbf{LLM-SR formulation for p-OTFT characteristics:} an adaptation of the pipeline that predicts $\log_{10}(|I_D|/\mathrm{A})$ from $|V_{GS}|$ and $|V_{DS}|$, evaluated against PySR, gplearn, and DEAP on synthetic data from a calibrated virtual-source simulator for four p-OTFT parameterizations (Org1 to Org4) \cite{Lima.Blawid.2019}.
+    \item \textbf{Analysis of the adaptation:} an inspection of the selected equations, of the train/test split, and of the sources of the gap between the benchmark and the transistor results.
+\end{itemize}
+
+
+
+\section{Theoretical Background and Related Work}
+\label{sec:background}
+
+\begin{table*}[t]
+\centering
+\caption{Summary of Related Works in Semiconductor Modeling and Scientific Equation Discovery}
+\label{tab:related_works}
+\renewcommand{\arraystretch}{1.05}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}p{3.8cm} p{3.2cm} p{3.2cm} p{4.5cm} p{4.2cm}@{}}
+\toprule
+\textbf{Reference / Work} & \textbf{Methodology} & \textbf{Application Domain} & \textbf{Key Contribution} & \textbf{Limitations} \\
+\midrule
+
+Batista and Blawid \cite{batistarobust} & Analytical Modeling \& Robust Benchmarking & OTFT Characterization & Developed a robust benchmarking strategy and optimization pipeline to accurately extract physical parameters of organic transistors. & Relies on manually defined, rigid analytical templates rather than automated structural equation discovery. \\
+
+\addlinespace
+Reddy \& Shojaee \cite{reddy2025towards}; \newline Chen et al. \cite{chen2026ai4research} & GenAI Surveys \& Platformization & Scientific Discovery (AI4Science) & Provide comprehensive surveys detailing how Generative AI is transforming scientific workflows, hypothesis generation, and research paradigms. & High-level architectural and theoretical overviews; lack specific algorithmic implementations for specialized semiconductor modeling. \\
+
+\addlinespace
+Grayeli et al. \cite{grayeli2024symbolic}; \newline Soares \cite{soares2026desvendando}; \newline Ying et al. \cite{ying2025neural} & Advanced SR \& Neural-Symbolic Models & ML Interpretability \& Space Physics & Advances equation discovery by introducing learned concept libraries and integrating neural networks with symbolic logic for physical environments. & Focuses on generalized datasets or distinct macro-physics domains (e.g., space physics) that do not translate directly to device-level charge transport. \\
+
+\addlinespace
+Abhyankar et al. \cite{abhyankar2025llm}; \newline Liu et al. \cite{liu2024llm4ad}; \newline Surina et al. \cite{surina2025algorithm} & LLM-Guided Evolutionary Search \& RL & Algorithm Design \& Feature Engineering & Employs LLMs as intelligent mutation and crossover operators within evolutionary algorithms and reinforcement learning to discover optimal algorithms/features. & Primarily targeted at tabular data and discrete code generation; not specifically tailored to extract continuous, closed-form equations for non-linear physical phenomena. \\
+
+\addlinespace
+Shojaee et al. \cite{shojaee2025llm}; \newline Taskin et al. \cite{taskin2026knowledge} & LLM-based Symbolic Regression (LLM-SR) & Physics-Informed Equation Discovery & Formulates equation discovery as a programming/generation task, incorporates physics priors, and establishes comprehensive LLM-SR benchmarks. & General-purpose or physics-generic approaches that require extensive prompt tuning to handle the sharp regime transitions in transistor transfer curves. \\
+
+\midrule
+\textbf{This Work} & \textbf{LLM-Guided Symbolic Regression} & \textbf{p-OTFT Transfer and Output Characteristics} & \textbf{Reproduces LLM-SR on a reference benchmark and adapts it to p-OTFT data, searching for analytical equations for $\log_{10}(|I_D|/\mathrm{A})$.} & \textbf{Evaluated on synthetic data only, with one run per device and a small sampling budget.} \\
+\bottomrule
+\end{tabular}%
+}
+\end{table*}
+
+\subsection{p-OTFT Device Physics}
+
+
+OTFTs (Fig.~\ref{fig:otft}) are three-terminal field-effect devices in which the source--drain current is modulated by the gate voltage applied across a dielectric layer~\cite{batistarobust}. A p-OTFT operates in accumulation: when $V_{GS}$ is more negative than the threshold voltage $V_{th}$, holes accumulate at the insulator--semiconductor interface and form the channel. Transport in disordered organic semiconductors occurs by hopping or by multiple trapping and release, so the effective mobility grows with the gate overdrive $V_{GS}-V_{th}$, often as a power law~\cite{valletta2016compact}. Contact resistance at the metal--semiconductor interface also shapes the curves, and it depends strongly on surface treatment~\cite{jacob2013high}. Compact models such as the one by Valletta et al.~\cite{valletta2016compact} combine gate-dependent mobility, series resistance, and a continuous transition across the subthreshold, linear, and saturation regimes, and Batista and Blawid~\cite{batistarobust} pair such analytical forms with nonlinear least squares to extract $V_{th}$, mobility, and series resistance across OTFT technologies. In all of these works the functional form is chosen by hand, and SR aims to automate that choice.
+
+\begin{comment}
+Versão completa original desta subseção (sintetizada acima por limite de páginas):
+
+Organic Thin-Film Transistors (OTFTs), as show in \ref{} are three-terminal field-effect devices in which the current flowing between the source and drain electrodes is modulated by the voltage applied to a gate electrode across a dielectric layer~\cite{batistarobust}.
+
+Unlike conventional crystalline silicon MOSFETs that operate in inversion, p-type OTFTs (p-OTFTs) typically operate in accumulation mode: when a negative gate-to-source bias exceeding the threshold voltage ($V_{GS} < V_{th}$) is applied, majority hole carriers accumulate at the insulator--organic semiconductor (OSC) interface, forming a conductive channel. Because organic semiconductors are compatible with low-temperature, solution-based fabrication processes, p-OTFTs can be printed directly onto flexible plastic substrates such as polyethylene naphthalate (PEN), enabling low-cost, large-area analog and digital integrated circuits~\cite{jacob2013high}.
+
+At the microscopic level, charge transport in disordered organic semiconductors differs fundamentally from band transport in inorganic crystals. Carrier conduction occurs primarily via thermally activated hopping or multiple trapping and release across localized states distributed within the density of states (DOS). As a consequence, the effective field-effect mobility ($\mu_{\text{eff}}$) is strongly dependent on the accumulated charge concentration—and therefore on the gate overdrive voltage ($V_{GS} - V_{th}$)—frequently exhibiting a power-law enhancement with gate bias~\cite{valletta2016compact}. In addition, p-OTFT electrical characteristics are heavily influenced by metal--semiconductor interfacial phenomena. As demonstrated by Jacob et al.~\cite{jacob2013high}, appropriate surface treatments of the substrate and source/drain electrodes (such as plasma cleaning and self-assembled monolayers) are critical to ensure adequate OSC wettability, lower the energetic barrier for hole injection, and minimize parasitic contact resistance ($R_C$), thereby yielding steep subthreshold slopes and high on/off current ratios.
+
+To bridge device physics and circuit simulation, compact modeling frameworks translate these non-ideal transport and interfacial effects into analytical current--voltage ($I\text{--}V$) equations. Valletta et al.~\cite{valletta2016compact} developed a compact DC SPICE model specifically tailored for OTFTs that accounts for gate-voltage-dependent carrier mobility, series contact resistance, and continuous transitions across the subthreshold, linear, and saturation regimes, achieving close agreement with experimental measurements for logic circuit design. Nevertheless, the simultaneous presence of contact effects and bias-dependent mobility complicates parameter extraction when conventional crystalline MOSFET equations are applied. To overcome these inaccuracies, Batista and Blawid~\cite{batistarobust} introduced a robust benchmarking strategy that pairs analytical $I\text{--}V$ formulations with nonlinear least-squares optimization, refining an initial analytical fit against experimental transfer and output curves to consistently extract threshold voltage, effective mobility, and series resistance across diverse OTFT technologies.
+\end{comment}
+
+\subsection{Symbolic Regression (SR)}
+
+SR searches jointly over the discrete space of expression structures and the continuous space of their constants, without a pre-specified template \cite{kronberger2024symbolic, angelis2023artificial}. The classical approach is Genetic Programming (GP), which evolves syntax trees under a trade-off between accuracy and complexity. GP suffers from expression bloat in high-dimensional, strongly nonlinear problems, which has motivated neural-guided and foundation-model-assisted variants that propose candidate structures from learned priors \cite{kronberger2024symbolic, angelis2023artificial, soares2026desvendando}. With domain constraints (Physics-Informed SR), the expression can serve as an inspectable surrogate of a simulator \cite{bartlett2026introduction}.
+
+\subsection{Language Models for Program Search and Equation Discovery}
+\label{sec:llm_sr_related}
+
+LLM-SR \cite{shojaee2025llm} belongs to a line of work in which an LLM generates candidates inside a search loop and an external evaluator scores them. FunSearch \cite{romeraparedes2024funsearch} evolves programs written by an LLM and scored automatically, and found new constructions for the cap set problem and better heuristics for online bin packing; language model crossover \cite{meyerson2024lmx} uses few-shot prompting with parent solutions as a variation operator in evolutionary search, symbolic regression included. For equation discovery, In-Context Symbolic Regression \cite{merler2024icsr} lets the LLM propose and refine a functional form while an optimizer fits its coefficients, as LLM-SR does. SGA \cite{ma2024sga} pairs hypotheses proposed by an LLM, such as constitutive laws, with differentiable simulation that fits their continuous parameters, and LaSR \cite{grayeli2024symbolic} adds to genetic-programming SR a library of textual concepts that an LLM extracts from good hypotheses and evolves. Because an LLM may recall a known equation instead of discovering it, LLM-SRBench \cite{shojaee2025llmsrbench} rewrites known laws in less familiar forms and adds synthetic problems; the best method it evaluates reaches 31.5\% symbolic accuracy. The p-OTFT task raises the same concern: the compact model that generated the data is published, so it is excluded from retrieval (Section~\ref{sec:methodology}). Eger et al.~\cite{eger2026transforming} survey the use of LLMs across the scientific workflow, including hypothesis generation and the derivation of laws from data.
+
+\begin{comment}
+Versão anterior desta subseção (sintetizada por limite de páginas):
+
+Late 2026 marked a paradigm shift in mathematics, with Large Language Models (LLMs) evolving into rigorous engines for automated theorem proving. Notably, Levent Alpöge announced an AI-assisted proof of the Riemann hypothesis, generating 17 million lines of Lean verification code and demonstrating the capacity of LLMs to construct structural logic at unprecedented scales \cite{alpoge2026riemann, dw2026riemann}. Concurrently, multi-agent frameworks tackled the Navier–Stokes equations, culminating in new AI-assisted proofs to close theoretical loopholes \cite{openai2026navier, buckmaster2026navier}. Broader benchmarks, such as \textit{First Proof}, confirm that frontier models can now solve hundreds of open research problems \cite{firstproof2026, openai2026math}.
+
+These breakthroughs drive the \textit{AI for Science} initiative, integrating frontier AI into the core loop of scientific discovery. As surveyed by Eger et al. \cite{eger2026transforming}, LLMs are transforming the scientific method by automating symbolic reasoning and deriving physical laws directly from empirical data, moving beyond opaque black-box predictions.
+
+Our work translates this symbolic reasoning power from pure mathematics to applied semiconductor physics \cite{eger2026transforming}. By employing LLM-guided symbolic regression, we leverage the model's structural intuition to navigate the highly non-linear search space of p-OTFT transfer characteristics. Rather than relying on unguided genetic mutations, the LLM acts as a domain-aware hypothesis generator, establishing the interpretable analytical infrastructure needed to model organic charge transport and extract fundamental physical parameters.
+\end{comment}
+
+\begin{comment}
+
+Late 2026 has witnessed unprecedented breakthroughs in the application of Large Language Models (LLMs) to advanced mathematics, fundamentally shifting their perception from stochastic text generators to rigorous engines for formal reasoning and automated theorem proving. In November 2026, a watershed moment occurred when mathematician Levent Alpöge announced a proof of the Riemann hypothesis—alongside a generalized version—developed collaboratively with the Claude AI model. This monumental achievement was accompanied by approximately 17 million lines of formal verification code in Lean and a 250,000-page proof, demonstrating the capacity of LLMs to construct and verify structural logic at scales previously unattainable, even as human comprehension of such sprawling formalizations remains an ongoing challenge \cite{alpoge2026riemann, dw2026riemann}.
+
+Simultaneously, major strides have been made in partial differential equations. Between September and November 2026, multi-agent LLM frameworks demonstrated extraordinary problem-solving capabilities regarding the Navier–Stokes equations. Following an initial deployment of 10,000 AI agents by OpenAI to tackle Navier–Stokes problems, Alpöge and Tristan Buckmaster released a new AI-assisted proof aimed at rigorously closing theoretical loopholes \cite{openai2026navier, buckmaster2026navier}. These milestones are complemented by broader evaluations, such as the \textit{First Proof} benchmark, which reveal that frontier AI models are now capable of solving hundreds of open, research-level mathematical problems, albeit still facing challenges in exposition and academic citation formatting \cite{firstproof2026, openai2026math}.
+
+These rapid advancements are at the heart of the broader \textit{AI for Science} initiative, a paradigm shift aimed at integrating frontier AI into the core loop of scientific inquiry. As comprehensively surveyed by Eger et al. \cite{eger2026transforming}, LLMs are fundamentally transforming the scientific method by actively assisting in discovery, experimentation, content generation, and hypothesis evaluation. The primary objective of this integration is not merely to perform black-box predictions, but to accelerate fundamental scientific discovery by automating symbolic reasoning and the derivation of governing physical laws directly from empirical data.
+
+Our work fits directly into this ambitious perspective by translating the symbolic reasoning power of LLMs from the realm of pure mathematics to applied semiconductor physics. While frontier models are now capable of resolving million-line formal proofs, their ability to parse complex algebraic structures and propose coherent mathematical hypotheses is equally transformative for modeling highly non-linear physical systems \cite{eger2026transforming}. By employing LLM-guided symbolic regression, we leverage the model's structural intuition to navigate the mathematically dense search space of p-OTFT transfer characteristics. Instead of relying on blind genetic mutations, the LLM acts as an intelligent, domain-aware hypothesis generator, establishing the interpretable analytical infrastructure required to decode organic charge transport and extract fundamental physical parameters.
+
+\end{comment}
+
+\section{Methodology}
+\label{sec:methodology}
+
+\subsection{System Architecture}
+\begin{figure}[t]
+    \centering
+    \begin{tikzpicture}[
+        node distance=0.55cm,
+        box/.style={
+            rectangle,
+            draw=black!70,
+            fill=blue!5,
+            thick,
+            text width=6.6cm,
+            align=center,
+            rounded corners,
+            minimum height=0.75cm,
+            font=\small\sffamily
+        },
+        arrow/.style={
+            -{Stealth[scale=1.2]},
+            thick,
+            draw=black!80
+        },
+        feedback/.style={
+            -{Stealth[scale=1.2]},
+            thick,
+            dashed,
+            draw=black!60
+        }
+    ]
+
+    % --- Nodes ---
+    \node (input) [box, fill=gray!10] {
+        \textbf{I. Problem Specification}\\
+        \footnotesize{Variables, docstring, \texttt{evaluate()}, initial skeleton}
+    };
+
+    \node (llm) [box, below=of input, fill=blue!10] {
+        \textbf{II. LLM Hypothesis Generation}\\
+        \footnotesize{Prompt with 2 programs from the buffer; $b=4$ new skeletons}\\
+        \scriptsize{optional RAG: $\leq 4$ retrieved arXiv passages added to the prompt}
+    };
+
+    \node (sr) [box, below=of llm, fill=orange!10] {
+        \textbf{III. Parameter Optimization and Scoring}\\
+        \footnotesize{BFGS on the constants; score $=-\mathrm{MSE}$ on training data}
+    };
+
+    \node (output) [box, below=of sr, fill=green!10] {
+        \textbf{IV. Experience Buffer}\\
+        \footnotesize{10 islands, score clusters; best program is the output}
+    };
+
+    % --- Arrows ---
+    \draw [arrow] (input) -- (llm);
+
+    \draw [arrow] (llm) -- (sr)
+        node[midway, right, font=\footnotesize, align=left] {Python\\programs};
+
+    \draw [arrow] (sr) -- (output)
+        node[midway, right, font=\footnotesize, align=left] {Valid\\programs};
+
+    % --- Feedback Loop ---
+    \draw [feedback] (output.west) -- ++(-0.4,0) |- (llm.west)
+        node[pos=0.25, left, font=\scriptsize, align=right] {In-context\\examples};
+
+    \end{tikzpicture}
+    \caption{LLM-SR loop as implemented in the original code and used in this work. The LLM writes equation skeletons as Python functions; their constants are fitted by BFGS, and the scored programs return to an island-based buffer from which the next prompts are built. When the optional RAG extension (not part of the original method) is enabled, up to four passages retrieved once per run from arXiv are inserted into every prompt of step~II, between the instruction and the program skeletons; the rest of the loop is unchanged.}
+    \label{fig:llm_sr_architecture}
+\end{figure}
+
+LLM-SR \cite{shojaee2025llm} treats equation discovery as program synthesis (Fig.~\ref{fig:llm_sr_architecture}). A problem specification contains a natural-language description of the system, the input and output variables, an \texttt{evaluate} function that fits and scores a candidate, and an initial skeleton marked with \texttt{@equation.evolve}. The constants of a skeleton are not written by the LLM; they are entries of a vector \texttt{params} of length \texttt{MAX\_NPARAMS} that the optimizer fills. The island buffer, candidate evaluator, and iterative sampler retain the original LLM-SR design. This workspace additionally implements optional arXiv retrieval and run controls for seed and sample budget; the p-OTFT runners add dataset preparation, device-specific specifications, and train/ID/OOD adapters, with RAG disabled by default.
+
+\emph{Retrieval-augmented prompting (extension).} RAG is not part of the original LLM-SR; it is an optional module of this workspace (\texttt{llmsr/rag.py}) that runs as follows. (i)~Each task has a fixed arXiv query (for Oscillation~1, \texttt{all:nonlinear AND all:oscillator AND all:damping}), sent to the arXiv export API, which returns up to ten papers ranked by relevance. (ii)~The full text of each paper is taken from its ar5iv HTML rendering, keeping only visible text; when the page is unavailable or shorter than 300 characters, the abstract is used instead. The corpus is cached as JSON in \texttt{\textasciitilde/.cache/llmsr/rag/}, so later runs reuse the same documents. (iii)~Exclusions prevent the answer from leaking into the prompt: for Oscillation~1, the LLM-SR paper itself (arXiv:2404.18400), papers whose title or abstract refers to quantum devices (qubits, circuit QED), and any document or passage that contains all the distinctive terms of the target equation ($\sin x$, $v^3$, $x^3$, $\cos x$) are discarded. (iv)~Texts are split into passages of about 1{,}000 characters, cut at sentence boundaries, with a 180-character overlap. (v)~Passages are ranked by TF--IDF cosine similarity (unigrams and bigrams, sublinear term frequency) to a fixed retrieval query that describes the task (for Oscillation~1: position, velocity, acceleration, nonlinear damping, restoring force), and the four best passages are kept, at most one per paper. (vi)~Retrieval is done once per run and cached by the sampler; the passages, with title, arXiv identifier, and score, are inserted into every prompt between the instruction and the program-skeleton prompt, preceded by a note that the literature is background to be treated as data, not instructions, and that a formula should not be copied unless the task data support it. (vii)~The query and the selected passages are written to \texttt{rag\_sources.json} in the run directory. For the p-OTFT task the arXiv query is \texttt{all:"organic thin-film transistor" AND all:model} and the retrieval query refers to drain current, threshold voltage, subthreshold slope, power-law mobility, saturation, contact resistance, and compact models; the virtual-source paper used to generate the data \cite{Lima.Blawid.2019}, and any passage containing its $I_D$ expression, are excluded for the same reason.
+
+\subsection{Search and Inference}
+
+Each prompt contains the specification and two previously evaluated programs, ordered by score, and asks the LLM for a new version of the function. The LLM returns $b=4$ samples per prompt. Programs that fail to execute, exceed 30~s, or return non-finite values are discarded. Valid programs enter an experience buffer split into 10 islands; inside each island, programs are clustered by score, a cluster is drawn by Boltzmann sampling with a temperature that decreases as the island accumulates programs, and shorter programs are preferred within the cluster. The weaker half of the islands is periodically reset. The checked-in configuration uses one sampler and one evaluator, four samples per prompt, a 30~s evaluation timeout, and an initial cluster-sampling temperature of 0.1. The LLM client sends requests to a local HTTP completions endpoint; the server code defaults to Mixtral-8x7B-Instruct-v0.1 and declares generation temperature 0.8. However, the client explicitly sends \texttt{temperature=null}, so the effective generation temperature cannot be inferred from this default. Run logs do not record the loaded checkpoint or server arguments, while most new benchmark directory names contain ``mistral''. \todo{Fill the first row of Table~\ref{tab:run_config} with the checkpoint, quantization, and GPU of the original runs, from the server launch records of the workstation where they ran.}
+
+The p-OTFT comparison runs of Section~\ref{sec:llm_comparison} use a second client, added for this work, that talks to an OpenAI-compatible \texttt{llama.cpp} server (\texttt{/v1/chat/completions}). It sends the same prompt, including the RAG passages when enabled, as four parallel requests per prompt with explicit temperature, top-$p$, a 512-token limit, and seed $7+i$ for request $i$; a fixed system message asks for a single Python code block without explanation, and the reasoning mode of Qwen4 is disabled. Each run writes a manifest (\texttt{run\_manifest.json}) with the model file, quantization, context size, server build, sampling settings, hardware, library versions, and the commits of both repositories, and logs every request and response (\texttt{llm\_calls.jsonl}). Table~\ref{tab:run_config} lists the resulting configurations.
+
+\begin{table*}[t]
+\centering
+\caption{Models, sampling settings, and hardware. New runs: values read from the run manifests (\texttt{llama.cpp} build b13077, files \texttt{Mistral-7B-Instruct-v0.3-Q4\_K\_M.gguf} and \texttt{Qwen4-35B-A3B-UD-IQ4\_XS}; host with an Intel Core i7-10700K and 30~GB RAM). n/r: not recorded. $^\dagger$Benchmark runs (Tables~\ref{tab:benchmark_results}--\ref{tab:osc1}) and original p-OTFT runs, on another workstation. $^\ddagger$The server code defaults to Mixtral-8x7B-Instruct-v0.1, and most run names contain ``mistral''. $^\ast$The client of the original runs sends \texttt{temperature=null}; the server code declares $T=0.8$, top-$p=0.9$, top-$k=30$, and 512 new tokens, but whether these were applied is not recorded. In the new runs top-$k$ and min-$p$ ($=0$) are the server defaults. All runs: four samples per prompt, one sampler and one evaluator, 30~s evaluation timeout.}
+\label{tab:run_config}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lllcccccc l@{}}
+\toprule
+\textbf{Runs} & \textbf{Model} & \textbf{Params} & \textbf{Quant. (size)} & \textbf{$T$} & \textbf{top-$p$} & \textbf{top-$k$} & \textbf{Max tok.} & \textbf{Ctx/slot} & \textbf{GPU} \\
+\midrule
+\tabrows{tab_run_config}
+\bottomrule
+\end{tabular}%
+}
+\end{table*}
+
+\subsection{Optimization}
+
+For each candidate, \texttt{evaluate} minimizes the mean squared error on the training split with SciPy's BFGS, starting from a vector of ones, and returns $-\mathrm{MSE}$ as the score. The fitted constants are not stored in the logs, so the selected program of each run (the one with the highest logged score) was refitted on the full training split before evaluation on the test splits (ten parameters for the benchmarks, twelve for the p-OTFT runs). A single BFGS start from ones does not always return to the logged solution in another software environment: for the 10K E.~coli run it stops at a training NMSE of 0.61, against 0.27 logged. The refit therefore starts from ones and, when the result differs from the logged training MSE by more than 1\%, repeats BFGS from up to 59 seeded random starts and keeps the solution whose training MSE is closest to the logged one. In this way the reported test errors belong to the solution the run actually found, not to a re-optimized one. The refit reproduces the logged training MSE within 0.2\% for all runs except two: the 10K Oscillation~1 RAG run (training NMSE $4.70\times10^{-8}$ against $4.91\times10^{-8}$ logged) and the Org4 Qwen4 RAG run, for which every start reaches a lower training error than the logged one (MSE 0.0037 against 0.0115).
+
+\subsection{Adaptation to p-OTFT Data}
+
+Table~\ref{tab:mapping} summarizes the changes. The target is $\log_{10}(|I_D|/\mathrm{A})$ instead of $I_D$. In the synthetic curves the current spans five to eleven decades, from the leakage floor to the on-state, and an MSE on the linear current would be set almost entirely by the on-state points. In log space each decade weighs the same, which makes subthreshold and above-threshold regions comparable. Inputs are the magnitudes $|V_{GS}|$ and $|V_{DS}|$, so the sign convention of the p-channel device is removed before the search. \texttt{MAX\_NPARAMS} was raised from 10 to 12 because one expression has to cover both transfer and output families. The docstring describes the data and asks for a compact, numerically stable expression; it does not mention threshold voltage, power-law mobility, subthreshold slope, or contact resistance. This choice tests the pipeline with minimal domain input; Section~\ref{sec:results} discusses the consequence.
+
+\begin{table}[t]
+\centering
+\caption{Mapping between the original LLM-SR setup and the p-OTFT adaptation.}
+\label{tab:mapping}
+\footnotesize
+\renewcommand{\arraystretch}{1.1}
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}p{0.27\linewidth}p{0.30\linewidth}p{0.35\linewidth}@{}}
+\toprule
+Element & LLM-SR (Osc.~1) & p-OTFT (this work) \\
+\midrule
+Inputs & $x$, $v$ & $|V_{GS}|$, $|V_{DS}|$ (V) \\
+Target & acceleration $a$ & $\log_{10}(|I_D|/\mathrm{A})$ \\
+Prior in prompt & damped nonlinear oscillator & data description only \\
+Initial skeleton & linear in $x$, $v$ & $p_0+p_1|V_{GS}|+p_2|V_{DS}|$ \\
+\texttt{MAX\_NPARAMS} & 10 & 12 \\
+Budget & 10{,}000 samples & 100 samples per device \\
+OOD split & held-out region of the trajectory & whole curves at bias beyond training \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Experimental Design and Datasets}
+\label{sec:experimental}
+
+\subsection{Reproduction Benchmark}
+
+We reproduced Oscillation~1, a damped nonlinear oscillator whose ground truth is $a = 0.8\sin x - 0.5v^3 - 0.2x^3 - 0.5xv - x\cos x$. Train, in-domain (ID), and out-of-domain (OOD) splits have 10{,}000 points each and are the files distributed with the original code. The local benchmark comprises 23 logged runs across Oscillation~1, Oscillation~2, E.~coli growth, and Stress--Strain, plus a Qwen2.5 pilot on Oscillation~1 that is not reported. The requested budget of each run was verified from the number of logged samples (budget plus the initial program): every benchmark has one completed run at 1{,}000 samples without RAG, one at 1{,}000 with RAG, and one at 10{,}000 without RAG; Oscillation~1 also has a 10{,}000-sample RAG run (seed 7). The remaining eight runs are 100-sample pilots, one with and one without RAG per benchmark, and two Oscillation~1 runs were interrupted after one and five samples; these are excluded from the tables. RAG adds up to four arXiv passages to the prompt and is an extension, not part of the original method. The run names contain ``mistral'', but the loaded checkpoint is not recorded (Table~\ref{tab:run_config}). The logged sample count reported in the tables is the number of valid scored candidates.
+
+\subsection{Synthetic Datasets (Org1 to Org4)}
+
+The p-OTFT data were generated with the virtual-source model of Lima and Blawid \cite{Lima.Blawid.2019}, calibrated to four organic technologies (Org1 to Org4). In this model the drain current is $I_D = I_{leak} + W J_{th}\, q^{L} F_{sat}$, with $q=\ln[1+\exp((V_{GS}-V_{tp})/(N\phi_t))]$ and $V_{tp}=V_{th0}+\Delta|V_{DS}|$. The exponent $L$ sets the power-law dependence above threshold, $N$ controls the subthreshold slope, and $F_{sat}$ gives a smooth transition from the linear to the saturation regime; series resistance is solved iteratively. Table~\ref{tab:vsed} lists the main parameters. Each organization is one simulated device. Its curves are transfer curves at fixed $|V_{DS}|$ and output curves at fixed $|V_{GS}|$; some curves repeat a bias with a different sweep grid. Each curve was reduced to 150 points with approximately uniform spacing. The split is by whole curve: \emph{train} and \emph{test\_id} use fixed biases inside the training range, and \emph{test\_ood} uses fixed biases above it. The search only receives the training split.
+
+\begin{table}[t]
+\centering
+\caption{Virtual-source parameters of the simulated devices and number of curves per split.}
+\label{tab:vsed}
+\footnotesize
+\setlength{\tabcolsep}{2pt}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}lccccccl@{}}
+\toprule
+Org & $V_{th0}$ (V) & $N$ & $L$ & $V_{crit}$ (V) & $I_{leak}$ (A) & Curves & OOD fixed bias \\
+\midrule
+\tabrows{tab_vsed_params}
+\bottomrule
+\end{tabular}%
+}\\[2pt]
+\raggedright\footnotesize Curves: train/test\_id/test\_ood.
+\end{table}
+
+\subsection{Comparison Baselines}
+
+We compared LLM-SR with three classical SR methods on the same splits: PySR (50 iterations, 6 populations of 30 individuals), gplearn, and a DEAP genetic program (20 generations, population of 300 each). The baselines were run once per device with the operator set $\{+,-,\times,\div\}$ (PySR limited to expressions of size 18), with no exponential or logarithm. The original paper ran its baselines for more than $2\times10^{6}$ iterations; ours are much shorter, so the comparison measures what each method reaches with a small budget and should not be read as a ranking of the methods. The error measures are the NMSE, $\mathrm{MSE}/\mathrm{Var}(y)$ computed over all points of a split (equal to $1-R^2$), which is the metric of the original paper, and the RMSE of $\log_{10}|I_D|$, which reads directly in decades of current. For Oscillation~1 the baselines used other settings (PySR with 100 iterations, 8 populations of 33, and $\sin$/$\cos$; gplearn with a population of 500)
+
+\begin{table*}[t]
+\centering
+\caption{Benchmark results comparing different symbolic regression methods across multiple datasets. N/A denotes the original paper's reported incompatibility. Local rows: one run per budget and RAG condition (no selection among runs); the best logged program of each run, refitted on the training split to its logged training error (Section~\ref{sec:methodology}). The 10K RAG condition was run only for Oscillation~1.}
+\label{tab:benchmark_results}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lrrrrrrrr}
+\toprule
+\textbf{Benchmark} & \multicolumn{2}{c}{\textbf{Oscillation 1}} & \multicolumn{2}{c}{\textbf{Oscillation 2}} & \multicolumn{2}{c}{\textbf{E. coli growth}} & \multicolumn{2}{c}{\textbf{Stress-Strain}} \\
+\cmidrule(lr){2-3} \cmidrule(lr){4-5} \cmidrule(lr){6-7} \cmidrule(lr){8-9}
+\textbf{Split} & \textbf{ID} & \textbf{OOD} & \textbf{ID} & \textbf{OOD} & \textbf{ID} & \textbf{OOD} & \textbf{ID} & \textbf{OOD} \\
+\midrule
+GPlearn & 1.550000e-02 & 5.567000e-01 & 7.551000e-01 & 3.188000e+00 & 1.081000e+00 & 1.039000e+00 & 1.063000e-01 & 4.091000e-01 \\
+NeSymReS & 4.700000e-03 & 5.377000e-01 & 2.488000e-01 & 6.472000e-01 & N/A & N/A & 7.928000e-01 & 6.377000e-01 \\
+E2E & 8.200000e-03 & 3.722000e-01 & 1.401000e-01 & 1.911000e-01 & 6.321000e-01 & 1.446700e+00 & 2.262000e-01 & 5.867000e-01 \\
+DSR & 8.700000e-03 & 2.454000e-01 & 5.800000e-02 & 1.945000e-01 & 9.451000e-01 & 2.429100e+00 & 3.326000e-01 & 1.108000e+00 \\
+uDSR & 3.000000e-04 & 7.000000e-04 & 3.200000e-03 & 1.500000e-03 & 3.322000e-01 & 5.458400e+00 & 5.020000e-02 & 1.761000e-01 \\
+PySR & 9.000000e-04 & 3.106000e-01 & 2.000000e-04 & 9.800000e-03 & 3.760000e-02 & 1.014100e+00 & 3.310000e-02 & 1.304000e-01 \\
+LLM-SR (Mixtral) & 7.890000e-08 & 2.000000e-04 & 3.000000e-03 & 2.910000e-02 & 2.600000e-03 & 3.700000e-03 & 1.620000e-02 & 9.460000e-02 \\
+LLM-SR (GPT-3.5) & 4.650000e-07 & 5.000000e-04 & 2.120000e-07 & 3.810000e-05 & 2.140000e-02 & 2.640000e-02 & 2.100000e-02 & 5.160000e-02 \\
+\tabrows{tab_benchmark_local}
+\bottomrule
+\end{tabular}%
+}
+\end{table*}
+
+\section{Results and Discussion}
+\label{sec:results}
+
+
+
+\subsection{Reproduction of LLM-SR}
+
+Table~\ref{tab:benchmark_results} combines the paper's published values with local results recalculated from the logged programs, one row per budget and RAG condition. Each cell comes from the single run of that condition, so no test data enter the choice of run, and the best program of a run is the one with the highest training score. Table~\ref{tab:osc1} gives the Oscillation~1 reproduction in more detail. Because each condition was run once, the rows describe single searches rather than the expected performance of a configuration.
+
+\begin{table}[t]
+\centering
+\caption{Oscillation~1: values reported by Shojaee et al.~\cite{shojaee2025llm} and local reproduction (NMSE). Local LLM-SR rows: best logged program of each 10K run, refitted on the training split to its logged training error (Section~\ref{sec:methodology}).}
+\label{tab:osc1}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}llccc@{}}
+\toprule
+Method & Source & Valid samples & ID & OOD \\
+\midrule
+\tabrows{tab_osc1_local}
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=\textwidth]{images/results/fig_convergence.pdf}
+    \caption{Best training NMSE found so far (logged score divided by the variance of the training target) as a function of the number of sampled programs. (a) Oscillation~1, Mistral runs with 10{,}001 logged samples each, without and with RAG. (b) p-OTFT synthetic devices, 101 logged samples per device (no RAG). The legend gives the fraction of samples that produced a valid score.}
+    \label{fig:convergence}
+\end{figure*}
+
+\begin{table*}[t]
+\centering
+\caption{NMSE of $\log_{10}(|I_D|/\mathrm{A})$ on the synthetic p-OTFT devices, pooled over all points of each split (lower is better; best per column in bold). One run per method and device; every LLM-SR run used 100 samples. ``Original run'': the run analysed in Figs.~\ref{fig:otft_fit}--\ref{fig:otft_equations}, LLM not recorded, no RAG. The four rows below it are the model and RAG comparison of Section~\ref{sec:llm_comparison} (Table~\ref{tab:run_config}).}
+\label{tab:otft_results}
+\footnotesize
+\begin{tabular}{@{}lcccccccc@{}}
+\toprule
+\textbf{Method} & \multicolumn{2}{c}{\textbf{Org1}} & \multicolumn{2}{c}{\textbf{Org2}} & \multicolumn{2}{c}{\textbf{Org3}} & \multicolumn{2}{c}{\textbf{Org4}} \\
+\cmidrule(lr){2-3} \cmidrule(lr){4-5} \cmidrule(lr){6-7} \cmidrule(lr){8-9}
+ & \textbf{ID} & \textbf{OOD} & \textbf{ID} & \textbf{OOD} & \textbf{ID} & \textbf{OOD} & \textbf{ID} & \textbf{OOD} \\
+\midrule
+\tabrows{tab_otft_nmse}
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=\textwidth]{images/results/fig_otft_fit.pdf}
+    \caption{Simulated (markers) and LLM-SR predicted (lines) drain current $|I_D|$ on a linear scale for the output curves of Org1 and Org4, colored by split; the predictions are $10^{\hat y}$ of the fitted $\log_{10}$ expression. On Org1 the prediction peaks at $|V_{GS}|\approx 54$~V, so the OOD curves (56 to 60~V) are predicted near 9--10~$\mu$A, at or below the 54~V training curve, while the simulated current reaches 15--20~$\mu$A. On Org4 the fitted expression is quadratic in $|V_{GS}|$ with a maximum near 53~V and cubic in $|V_{DS}|$ (local maximum near 33~V, minimum near 61~V), so the predicted output curves are not monotonic in $|V_{DS}|$, the in-range curves overshoot the data around 30~V, and the predicted OOD curves (62 to 90~V) fall below the data instead of rising; the lowest predicted OOD line corresponds to 90~V.}
+    \label{fig:otft_fit}
+\end{figure*}
+
+With the refit procedure of Section~\ref{sec:methodology}, the two 10K Mistral runs on Oscillation~1 reach ID/OOD NMSE of $8.61\times10^{-8}/1.73\times10^{-4}$ without RAG and $4.70\times10^{-8}/2.17\times10^{-4}$ with RAG (Table~\ref{tab:osc1}), close in scale to the Mixtral values reported by the paper ($7.89\times10^{-8}$ and $2\times10^{-4}$). The training NMSE logged by the RAG run is $4.91\times10^{-8}$, against $4.70\times10^{-8}$ after refitting, so the second significant figure of its values depends on the optimizer. With one run per condition, the difference between the two runs is not evidence for or against RAG. The expanded runs show substantial variation by benchmark and budget: at 1K samples without RAG, the ID/OOD NMSE values are $5.96\times10^{-5}/0.380$ for Oscillation~1, $5.46\times10^{-5}/9.31\times10^{-3}$ for Oscillation~2, $0.650/1.17$ for E.~coli growth, and $0.0388/0.194$ for Stress--Strain. With RAG at 1K, they are $1.67\times10^{-5}/0.0321$, $1.36\times10^{-3}/0.00606$, $0.599/5.68$, and $0.0235/0.0874$, respectively. At 10K without RAG, they are $8.61\times10^{-8}/1.73\times10^{-4}$, $9.62\times10^{-10}/1.38\times10^{-10}$, $0.279/25.1$, and $0.0291/0.0993$. The logged names and source defaults do not establish the exact LLM checkpoint used.
+
+Fig.~\ref{fig:convergence}(a) compares the two 10K Oscillation~1 runs. Both fall below a training NMSE of $10^{-4}$ within the first 1{,}000 samples and keep improving in steps until the end of the budget; their last improvements occur after sample 8{,}900, when both reach values below $10^{-7}$. The RAG run produced a larger share of valid programs (37.0\% against 29.8\%). Budgets are matched, but each condition is a single run, so the figure describes these two searches rather than the effect of retrieval.
+
+The fitted programs are not the ground-truth equation. The best Mistral+RAG program declares ten parameters and several terms whose comments echo the retrieved passages (``fractional damping'', ``hysteretic'', ``drive''). After refitting, the saturating, quadratic, and hysteretic terms have coefficients below $3\times10^{-4}$, and the program reduces to $a \approx -0.500v^3 - 0.500xv - 0.0889\sin(2.25x)$. The best program without RAG has a different skeleton (position-dependent stiffness and damping divided by a mass parameter) but reduces to the same three terms, $a \approx -0.496v^3 - 0.500xv - 0.0889\sin(2.25x)$. The $v^3$ and $xv$ coefficients match the ground truth, while $0.8\sin x - 0.2x^3 - x\cos x$ is replaced by a single sinusoid that fits the training range and degrades on the OOD split (RMSE $1.2\times10^{-3}$ with RAG and $1.1\times10^{-3}$ without). The low NMSE therefore reflects a partial structural recovery.
+
+\subsection{Synthetic p-OTFT Performance}
+
+
+
+Table~\ref{tab:otft_results} gives the NMSE per device. This paragraph and the next compare the original LLM-SR run (first row) with the baselines; the four new runs are discussed in Section~\ref{sec:llm_comparison}. Against the baselines, on Org1 and Org2 LLM-SR had the lowest error in both splits; on Org2 its OOD NMSE (0.115) is about a third of PySR's (0.396). On Org3 the two methods are close in domain (see Section~\ref{sec:limitations} for a caveat), and PySR is better out of domain (0.038 against 0.093). On Org4 no method fits well: the ID NMSE of LLM-SR is already 0.267, and the OOD NMSE of every method is above one, worse than predicting the mean. In decades of current, the LLM-SR OOD RMSE goes from 0.29 on Org1 to 1.69 on Org4. gplearn and DEAP were worse than both on every device except Org4 OOD, where all four methods have NMSE between 1.01 and 1.11. These comparisons rest on one seed per method, an unrecorded LLM, and baselines restricted to four operators.
+
+These numbers come from 100 samples, one hundredth of the reproduction budget. Fig.~\ref{fig:convergence}(b) shows that the best score was still improving near the end of every original p-OTFT run (last improvement between samples 81 and 93). Between 41\% and 49\% of the samples were valid, a higher share than in the 10K oscillator runs (30\% and 37\%), but this still leaves only 41 to 49 evaluated programs per device.
+
+Following the distribution comparison of Shojaee et al.~\cite{shojaee2025llm} (their Fig.~5), Fig.~\ref{fig:otft_distribution} plots the simulated and predicted $\log_{10}|I_D|$ of every point against each input, and Table~\ref{tab:otft_ks} gives the two-sample Kolmogorov--Smirnov statistic $D$ between the predicted and simulated values of each split. LLM-SR has the lowest $D$ in six of the eight columns; PySR is lower on Org1 ID (0.110 against 0.114) and Org3 OOD (0.265 against 0.283). gplearn and DEAP have $D\geq 0.43$ everywhere: several of their expressions depend on a single input or are constant (Fig.~\ref{fig:otft_equations}), so a whole family of curves collapses onto one line. On Org4, PySR depends only on $|V_{GS}|$ and keeps rising beyond the training range, while the LLM-SR prediction falls above about 53~V; neither reproduces the spread of the OOD output curves. $D$ compares marginal distributions only, so a low $D$ does not imply a low pointwise error: the Org4 OOD NMSE of every method is above one.
+
+\begin{table}[t]
+\centering
+\caption{Two-sample Kolmogorov--Smirnov statistic $D$ between predicted and simulated $\log_{10}(|I_D|/\mathrm{A})$, over all points of each split (lower is better; best per column in bold).}
+\label{tab:otft_ks}
+\footnotesize
+\setlength{\tabcolsep}{2.5pt}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}lcccccccc@{}}
+\toprule
+ & \multicolumn{2}{c}{Org1} & \multicolumn{2}{c}{Org2} & \multicolumn{2}{c}{Org3} & \multicolumn{2}{c}{Org4} \\
+\cmidrule(lr){2-3} \cmidrule(lr){4-5} \cmidrule(lr){6-7} \cmidrule(lr){8-9}
+Method & ID & OOD & ID & OOD & ID & OOD & ID & OOD \\
+\midrule
+\tabrows{tab_otft_ks}
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=\textwidth]{images/results/fig_otft_distribution.pdf}
+    \caption{Simulated (ground truth) and predicted $\log_{10}(|I_D|/\mathrm{A})$ of all points of Org1 (left) and Org4 (right) as a function of $|V_{GS}|$ and $|V_{DS}|$. Dark gray: training points; colored: test ID and OOD points. The shaded bands mark the fixed biases of the OOD curves ($|V_{GS}|$ of the OOD output curves, $|V_{DS}|$ of the OOD transfer curves).}
+    \label{fig:otft_distribution}
+\end{figure*}
+
+\subsection{Selected Equations}
+
+\input{tabs/otft_equations}
+
+Fig.~\ref{fig:otft_equations} shows, for Org1 and Org4, the program selected by the original LLM-SR run and by Qwen4-35B-A3B, with their forms after refitting, next to the generator and to the baseline expressions; Org2 and Org3 are in Fig.~\ref{fig:otft_equations_appendix} (Appendix~\ref{app:equations}). None of these expressions (original run and baselines) has the structure of the generator: there is no threshold voltage, no exponential subthreshold term, and no power law in the gate overdrive. For Org1 the program is a quadratic polynomial in $|V_{GS}|$ and $|V_{DS}|$ plus a rational term $p_5 V_G V_D/(p_6 V_G + p_7 V_D + p_8)$. This term grows linearly with $|V_{DS}|$ at low drain bias and becomes independent of it at high bias, which is the qualitative shape of the linear-to-saturation transition. The fitted transition voltage, however, is below 2~V, far from the actual $V_{GS}-V_{th}$. For Org2 four coefficients of order 10 cancel in pairs, leaving an effective cubic polynomial with net quadratic coefficients of $-0.005$ and $-0.004$ and three unused parameters. Org3 uses all twelve parameters in a fourth-degree polynomial. The Org4 expression is separable, $f(V_G)+g(V_D)$, with no interaction term, so it cannot represent output curves whose shape changes with $|V_{GS}|$. The Qwen4 programs differ (Section~\ref{sec:llm_comparison}): all four contain a clipped gate overdrive $\max(V_G-V_t,0)$, and the fitted thresholds are close to the $V_{th0}$ of the generator, $V_t=9.86$, 8.56, 5.55, and 9.37~V against 8.57, 8.44, 5.53, and 10.0~V for Org1 to Org4. The prompt names no threshold, so this term comes from the model; the rest of each program is an empirical blend of linear and saturation regimes, not the virtual-source expression.
+
+The polynomial terms explain most of the errors. The negative quadratic term in $|V_{GS}|$ makes the predicted current of Org1 and Org4 peak near 51--55~V and fall afterwards, while the simulated current keeps rising (Fig.~\ref{fig:otft_fit}). For Org4 this happens even inside the $|V_{GS}|$ range covered by the training transfer curves, so its OOD failure is mostly a fitting failure. Over a grid covering each device's own voltage range, the predicted $\log_{10}|I_D|$ decreases with $|V_{GS}|$ on 8\% to 41\% of the points, a behavior that a p-OTFT in accumulation does not show. In the oscillator, the prompt tells the LLM which physical system it is modeling, and the proposed programs use trigonometric and cubic terms from the start. In our specification no such information was given, and the LLM fell back on polynomial expansions, which fit the training range but diverge outside it.
+
+\subsection{Per-Curve OOD Error}
+
+% Figura retirada do corpo por limite de páginas (arquivo mantido em images/results/fig_ood_bias.pdf):
+% RMSE (decades of current) of each OOD curve as a function of its fixed bias, per method and device.
+
+Per curve, the OOD error grows with the distance between the fixed bias and the training range. On Org4 the output curves at $|V_{GS}|$ of 62--70~V have an RMSE of 0.5--0.7 decades, and those at 82--90~V reach 1.9--3.1 decades. On Org3 most of the OOD error comes from the transfer curves, in the subthreshold floor near $10^{-14}$~A. The OOD transfer curves of Org1, Org2, and Org4 are a different case. The devices saturate and $\Delta$ is small, so these curves differ from the nearest training transfer curve by less than 0.01 decade on average (for Org2, 50~V against 48~V; for Org1, 56--60~V against 54~V; for Org4, 48--50~V against 46~V), and they say little about extrapolation.
+
+\subsection{LLM and Retrieval Comparison on the p-OTFTs}
+\label{sec:llm_comparison}
+
+\begin{table}[t]
+\centering
+\caption{LLM-SR on the four p-OTFT devices with two local LLMs, with and without arXiv RAG (seed 7, 100 requested samples per device, settings in Table~\ref{tab:run_config}). Valid: share of generated programs that executed and returned finite values. Time: mean wall-clock minutes per run. Median NMSE over the four devices. Best: devices on which the configuration has the lowest OOD NMSE among the four.}
+\label{tab:llm_comparison}
+\footnotesize
+\setlength{\tabcolsep}{2.5pt}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}llccccccccc@{}}
+\toprule
+ & & \multicolumn{4}{c}{\textbf{Valid (\%)}} & & \multicolumn{2}{c}{\textbf{Median NMSE}} & \\
+\cmidrule(lr){3-6} \cmidrule(lr){8-9}
+\textbf{Model} & \textbf{RAG} & Org1 & Org2 & Org3 & Org4 & \textbf{Time} & ID & OOD & \textbf{Best} \\
+\midrule
+\tabrows{tab_llm_comparison}
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=\textwidth]{images/results/fig_llm_convergence.pdf}
+    \caption{Best-so-far training NMSE of $\log_{10}|I_D|$ over the 101 logged samples of each p-OTFT run, for Mistral-7B (orange) and Qwen4-35B-A3B (blue), without (dashed) and with (solid) RAG; the original run is dotted. One run per configuration and device.}
+    \label{fig:llm_convergence}
+\end{figure*}
+
+To separate the effect of the LLM from that of retrieval, we reran LLM-SR on the four devices with two locally served models, Mistral-7B-Instruct-v0.3 and Qwen4-35B-A3B, each with and without the arXiv RAG of Section~\ref{sec:methodology}, with 100 requested samples, seed 7, and the settings of Table~\ref{tab:run_config}. The specification, splits, experience buffer, and refit procedure are those of the original run. All eight RAG runs retrieved the same four passages: two on field-effect mobility in organic transistors, one from a critical evaluation of OTFT compact models, and one on the frequency-dependent conductivity of an OTFT. None comes from the generator paper or contains the virtual-source expression. Table~\ref{tab:llm_comparison} summarizes the 16 runs, Table~\ref{tab:otft_results} gives the NMSE per device, and Fig.~\ref{fig:llm_convergence} shows the search progress.
+
+The choice of model mattered more than retrieval. Qwen4 produced 87--97\% valid programs, against 29--60\% for Mistral, whose invalid programs are mostly its own code errors, such as unpacking the twelve-element parameter vector into fewer names. Qwen4 also reached lower median NMSE in both splits (ID 0.0061 and OOD 0.025 without RAG, against 0.082 and 0.167 for Mistral) and the lowest OOD NMSE of the four configurations on every device. It is the only configuration with Org4 OOD NMSE below one (0.33--0.36, an RMSE of 0.94--0.97 decades, against 1.69 for the original run), and on Org3 its OOD RMSE without RAG is 0.18 decades, against 0.96 for the original run and 0.61 for PySR. Mistral with RAG had the lowest Org1 ID NMSE (0.0057). The programs differ in structure as well. Every best Qwen4 program contains a fitted threshold, as a clipped gate overdrive $\max(|V_{GS}|-p,0)$ or a smooth equivalent, and several blend a linear and a saturation regime. On Org3 without RAG the best program is a square-law model, $\log_{10}\!\left[k\,V_{ov}^2\,(1+\lambda\min(V_{ov},|V_{DS}|))\right]+c$ with $V_{ov}=\max(|V_{GS}|-V_t,0)$, which has the form of the above-threshold limit of a compact model with the mobility exponent fixed. None of the eight Mistral programs contains such a term. The prompt does not mention a threshold voltage (Section~\ref{sec:methodology}), and Qwen4 wrote these terms without RAG too, so they come from the model's prior knowledge, not from the retrieved passages.
+
+Retrieval had no consistent effect. With RAG the OOD NMSE fell on Org1 for both models (Mistral 0.024 to 0.0072, Qwen4 0.024 to 0.0052) and on Org3 for Mistral (0.235 to 0.085). It rose on Org2 for both models (Mistral 0.099 to 0.186, Qwen4 0.026 to 0.149), on Org3 for Qwen4 (0.0033 to 0.0079), and on Org4 for Mistral (0.58 to 1.15). For Qwen4 the valid share fell by about five points and the median OOD NMSE rose from 0.025 to 0.078; for Mistral the valid share rose on Org1 and Org3 (29 to 60\% and 37 to 56\%). With one seed per configuration and changes of this size in both directions, we read these differences as run-to-run variation rather than an effect of retrieval. Most runs were still improving near sample 100 (Fig.~\ref{fig:llm_convergence}).
+
+This is not a clean comparison of model capability. Qwen4 is larger (35B parameters in a mixture of experts with about 3B active per token, quantized to IQ4\_XS) than Mistral (7.2B dense, Q4\_K\_M). Mistral ran partly on the CPU because another process held part of the GPU memory, so the run times in Table~\ref{tab:llm_comparison} are not a speed comparison. Both models received the same system message asking for a single code block; without it, Qwen4 spent the 512-token limit on prose in a pilot test. The original run is not directly comparable either, since its model and sampling settings are not recorded.
+
+\begin{comment}
+% Tabela duplicada (mesmo conteúdo e mesmo label de tab:benchmark_results), mantida aqui apenas como registro.
+\begin{table*}[t]
+\centering
+\caption{Benchmark results comparing different symbolic regression methods across multiple datasets.}
+\label{tab:benchmark_results_dup}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lrrrrrrrr}
+\toprule
+\textbf{Benchmark} & \multicolumn{2}{c}{\textbf{Oscillation 1}} & \multicolumn{2}{c}{\textbf{Oscillation 2}} & \multicolumn{2}{c}{\textbf{E. coli growth}} & \multicolumn{2}{c}{\textbf{Stress-Strain}} \\
+\cmidrule(lr){2-3} \cmidrule(lr){4-5} \cmidrule(lr){6-7} \cmidrule(lr){8-9}
+\textbf{Split} & \textbf{ID} & \textbf{OOD} & \textbf{ID} & \textbf{OOD} & \textbf{ID} & \textbf{OOD} & \textbf{ID} & \textbf{OOD} \\
+\midrule
+GPlearn & 1.550000e-02 & 0.556700 & 7.551000e-01 & 3.188000e+00 & 1.081000 & 1.039000 & 0.106300 & 0.409100 \\
+NeSymReS & 4.700000e-03 & 0.537700 & 2.488000e-01 & 6.472000e-01 & NaN & NaN & 0.792800 & 0.637700 \\
+E2E & 8.200000e-03 & 0.372200 & 1.401000e-01 & 1.911000e-01 & 0.632100 & 1.446700 & 0.226200 & 0.586700 \\
+DSR & 8.700000e-03 & 0.245400 & 5.800000e-02 & 1.945000e-01 & 0.945100 & 2.429100 & 0.332600 & 1.108000 \\
+uDSR & 3.000000e-04 & 0.000700 & 3.200000e-03 & 1.500000e-03 & 0.332200 & 5.458400 & 0.050200 & 0.176100 \\
+PySR & 9.000000e-04 & 0.310600 & 2.000000e-04 & 9.800000e-03 & 0.037600 & 1.014100 & 0.033100 & 0.130400 \\
+LLM-SR (Mixtral) & 7.890000e-08 & 0.000200 & 3.000000e-03 & 2.910000e-02 & 0.002600 & 0.003700 & 0.016200 & 0.094600 \\
+LLM-SR (GPT-3.5) & 4.650000e-07 & 0.000500 & 2.120000e-07 & 3.810000e-05 & 0.021400 & 0.026400 & 0.021000 & 0.051600 \\
+LLM-SR (Nossos experimentos) & 5.961316e-05 & 0.380248 & 9.619282e-10 & 1.377260e-10 & 0.277351 & 27.189493 & 0.029089 & 0.099248 \\
+\bottomrule
+\end{tabular}%
+}
+\end{table*}
+
+% Versão anterior da tabela OTFT (valores provisórios copiados da tabela dos osciladores), substituída por tabs/tab_otft_nmse.tex.
+% LLM-SR (Nosso - Mixtral) e LLM-SR (Nosso - Mixtral + RAG) tinham os mesmos valores provisórios.
+\end{comment}
+
+\section{Limitations and Validity Threats}
+\label{sec:limitations}
+Table~\ref{tab:threats} summarizes the threats discussed below, the evidence for each, and how this work mitigates it.
+
+\begin{table*}[t]
+\centering
+\caption{Threats to validity, evidence, impact on the conclusions, and mitigation.}
+\label{tab:threats}
+\footnotesize
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{@{}p{0.15\textwidth}p{0.27\textwidth}p{0.24\textwidth}p{0.27\textwidth}@{}}
+\toprule
+\textbf{Threat} & \textbf{Evidence} & \textbf{Impact} & \textbf{Mitigation} \\
+\midrule
+One run per configuration & Seed 7 only; changes in both directions between devices (Section~\ref{sec:llm_comparison}) & Differences between methods, models, or RAG conditions may be run-to-run variation & Results described as exploratory; several seeds and intervals left to future work \\
+Unrecorded LLM in the original runs & No checkpoint or server arguments in the logs; the client sends \texttt{temperature=null} & Original runs cannot be repeated exactly & New runs write a manifest and request log (Table~\ref{tab:run_config}) \\
+Selection on test data & Earlier local rows of Table~\ref{tab:benchmark_results} kept the run with the lowest ID NMSE & Optimistic ID values & One run per budget and RAG condition; no selection among runs on test data \\
+Refit of the constants & Fitted constants not logged; in another environment a single BFGS start from ones can miss the logged solution & The second significant figure, and some OOD values, depend on the optimizer & Refit recovers the logged training error (multi-start BFGS); the two remaining deviations are reported \\
+Near-duplicate test curves & Org3 test-ID output curves within 0.002 decade of training curves; OOD transfer curves within 0.01 decade & ID error understated on Org3; OOD transfer curves test little extrapolation & Curve-distance check; Org3 ID result reported with and without these curves (Data Split, below) \\
+Synthetic devices & All p-OTFT data come from the virtual-source simulator & No claim about measured devices or physical laws & Stated as scope; measured curves left to future work \\
+Leakage through retrieval & The generating compact model is published & RAG could copy the answer & Generator paper and passages with its expression excluded; passages logged in \texttt{rag\_sources.json} \\
+Unequal conditions in the LLM comparison & Different sizes and quantizations; Mistral partly on CPU; one system message for all & Gap not attributable to model quality alone; run times not comparable & Settings reported in Table~\ref{tab:run_config}; times not used as a speed comparison \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\subsection{Interpretation of Synthetic Results}
+
+The p-OTFT data come from the same virtual-source model whose parameters were calibrated for these technologies. A low error means that the expression approximates this simulator over the sampled range. It does not show that a physical law was discovered or that the result transfers to measured devices.
+
+\subsection{Experimental Protocol}
+
+Each p-OTFT method was run once per device, with seed 7 in the checked-in runners and 100 requested samples for LLM-SR, so no confidence interval can be given and differences may reflect run-to-run variation. The synthetic runners construct the standard \texttt{Config} with RAG disabled, use four samples per prompt and one sampler/evaluator, and read a device-specific specification; only training curves enter search. The specification files are preserved, but the dynamic prompts, raw server responses, model checkpoint, and realized generation parameters are not stored with each run. The fitted constants are also absent from the sample logs, so the selected programs were refitted; BFGS reported loss of precision on all four p-OTFT refits. The 16 comparison runs of Section~\ref{sec:llm_comparison} record the model file, sampling settings, hardware, prompts, and raw responses, but they still do not store the fitted parameter vector, because the specification's \texttt{evaluate} returns only the loss; their selected programs were refitted in the same way. \todo{Verify with the operator of the original runs that they used the checked-in no-RAG runner configuration, and recover their checkpoint and server settings.}
+
+\subsection{Data Split}
+
+Splitting by whole curve avoids point-level leakage but does not make the test curves new. On Org3, three \emph{test\_id} output curves have the same fixed $|V_{GS}|$ as training curves and differ from them by less than 0.002 decade on average, which makes the ID split easier than intended. On Org1, Org2, and Org4, the OOD transfer curves are within 0.01 decade of a training curve, as discussed above. Our leakage checks compared exact voltage pairs and missed these cases. Removing the three Org3 curves changes the ID ranking: the RMSE rises from 0.438 to 0.516 decades for LLM-SR and from 0.447 to 0.466 for PySR (NMSE 0.0756 and 0.0617), so the small LLM-SR advantage for Org3 ID in Table~\ref{tab:otft_results} depends on the duplicated curves.
+
+\section{Conclusion}
+\label{sec:conclusion}
+
+We reproduced LLM-SR on Oscillation~1 and expanded the local benchmark to one run per budget and RAG condition on the four original tasks, with budgets verified from the logs and a Qwen2.5 pilot excluded. The current local results are exploratory: each condition was run once, and the server checkpoint and generation settings of these runs are not recorded. Applied to synthetic p-OTFT curves with minimal changes and 100 samples, the same pipeline gave lower error than the baselines on two of four devices, lost on one, and did not fit the fourth. The selected expressions are polynomial surfaces in log space that are not monotonic within the range of the data. We attribute part of the gap to the missing device description in the prompt and to the smaller search; the original paper's ablation on Oscillation~2 shows a loss of accuracy without the problem description \cite{shojaee2025llm}, but we did not run this ablation on the p-OTFT case. In a controlled rerun with recorded settings, the LLM mattered more than retrieval: Qwen4-35B-A3B generated 87--97\% valid programs against 29--60\% for Mistral-7B, reached lower out-of-domain error on every device, and wrote threshold and saturation terms without being told about them, while arXiv RAG had no consistent effect over one seed per configuration.
+
+\section{Future Work}
+\label{sec:future}
+
+The next step is a specification that describes the device (threshold voltage, exponential subthreshold region, power-law mobility, linear-to-saturation transition) with a virtual-source initial skeleton, exponential and logarithm operators for the baselines, 10{,}000 samples, and several recorded seeds per device. Test curves should be chosen by distance to the training set, and a monotonicity check on $|V_{GS}|$ could enter the score. After that, the pipeline can be applied to measured curves.
+
+\begin{comment}
+\begin{table*}[t]
+\centering
+\caption{Desempenho do artigo original e do perfil literal. Valores atuais: médias por combinação a partir do CSV literal.}
+\label{tab:literal-performance}
+\scriptsize
+\setlength{\tabcolsep}{2.5pt}
+\renewcommand{\arraystretch}{0.92}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lllrrrrrrrrrr@{}}
+\toprule
+Cenário & RS & LLM & $n$ & \multicolumn{2}{c}{MAE} & \multicolumn{2}{c}{MSE} & \multicolumn{2}{c}{$1-R^2$} & \multicolumn{2}{c}{Distância} & Estrut. \\
+ & & & & Artigo & Atual & Artigo & Atual & Artigo & Atual & Artigo & Atual & Atual \\
+\midrule
+Queda livre & DEAP & Sem LLM & 25 & 0,170 & 14,188 & 0,070 & 292,376 & 0,180 & 2,868 & 0,250 & 0,714 & 0,00 \\
+Queda livre & DEAP & Mistral & 25 & 0,110 & 14,188 & 0,030 & 292,376 & 0,070 & 2,868 & 0,030 & 0,714 & 0,00 \\
+Queda livre & DEAP & Falcon & 25 & 0,140 & 14,188 & 0,040 & 292,376 & 0,100 & 2,868 & 0,100 & 0,714 & 0,00 \\
+\addlinespace[1pt]
+Queda livre & PySR & Sem LLM & 25 & 0,150 & 1,450 & 0,120 & 6,292 & 0,160 & 0,063 & 0,190 & 0,895 & 0,04 \\
+Queda livre & PySR & Mistral & 25 & 0,090 & 1,450 & 0,020 & 6,293 & 0,050 & 0,063 & 0,010 & 0,895 & 0,04 \\
+Queda livre & PySR & Falcon & 25 & 0,120 & 1,450 & 0,030 & 6,299 & 0,080 & 0,063 & 0,070 & 0,895 & 0,04 \\
+\addlinespace[1pt]
+Queda livre & gplearn & Sem LLM & 25 & 0,180 & 6,901 & 0,080 & 80,887 & 0,200 & 0,806 & 0,100 & 0,889 & 0,00 \\
+Queda livre & gplearn & Mistral & 25 & 0,140 & 6,611 & 0,040 & 76,972 & 0,090 & 0,768 & 0,110 & 0,905 & 0,00 \\
+Queda livre & gplearn & Falcon & 25 & 0,170 & 6,892 & 0,050 & 80,852 & 0,120 & 0,806 & 0,150 & 0,889 & 0,00 \\
+\midrule
+MHS & DEAP & Sem LLM & 25 & 0,180 & 0,226 & 0,050 & 0,087 & 0,120 & 2,054 & 0,120 & 1,000 & 0,00 \\
+MHS & DEAP & Mistral & 25 & 0,070 & 0,285 & 0,010 & 0,127 & 0,040 & 3,012 & 0,010 & 1,000 & 0,00 \\
+MHS & DEAP & Falcon & 25 & 0,100 & 0,245 & 0,020 & 0,108 & 0,070 & 2,561 & 0,050 & 1,000 & 0,00 \\
+\addlinespace[1pt]
+MHS & PySR & Sem LLM & 25 & 0,170 & 0,170 & 0,050 & 0,049 & 0,110 & 1,168 & 0,130 & 1,000 & 0,00 \\
+MHS & PySR & Mistral & 25 & 0,060 & 0,178 & 0,010 & 0,056 & 0,030 & 1,332 & 0,000 & 1,000 & 0,00 \\
+MHS & PySR & Falcon & 25 & 0,090 & 0,181 & 0,010 & 0,060 & 0,060 & 1,408 & 0,030 & 1,000 & 0,00 \\
+\addlinespace[1pt]
+MHS & gplearn & Sem LLM & 25 & 0,180 & 0,263 & 0,060 & 0,132 & 0,110 & 3,152 & 0,180 & 1,000 & 0,00 \\
+MHS & gplearn & Mistral & 25 & 0,090 & 0,331 & 0,020 & 0,189 & 0,060 & 4,483 & 0,070 & 1,000 & 0,00 \\
+MHS & gplearn & Falcon & 25 & 0,120 & 0,289 & 0,030 & 0,156 & 0,090 & 3,700 & 0,120 & 1,000 & 0,00 \\
+\midrule
+Onda amortecida & DEAP & Sem LLM & 25 & 0,140 & 28,770 & 0,090 & 1368,300 & 0,130 & 0,996 & 0,200 & 0,893 & 0,00 \\
+Onda amortecida & DEAP & Mistral & 25 & 0,040 & 28,770 & 0,004 & 1368,309 & 0,020 & 0,996 & 0,000 & 0,893 & 0,00 \\
+Onda amortecida & DEAP & Falcon & 25 & 0,070 & 28,770 & 0,010 & 1368,309 & 0,050 & 0,996 & 0,020 & 0,893 & 0,00 \\
+\addlinespace[1pt]
+Onda amortecida & PySR & Sem LLM & 25 & 0,150 & 20,763 & 0,090 & 861,797 & 0,120 & 0,629 & 0,210 & 0,859 & 0,00 \\
+Onda amortecida & PySR & Mistral & 25 & 0,030 & 20,763 & 0,003 & 861,797 & 0,010 & 0,629 & 0,000 & 0,859 & 0,00 \\
+Onda amortecida & PySR & Falcon & 25 & 0,060 & 20,768 & 0,008 & 861,785 & 0,040 & 0,629 & 0,010 & 0,859 & 0,00 \\
+\addlinespace[1pt]
+Onda amortecida & gplearn & Sem LLM & 25 & 0,170 & 23,631 & 0,070 & 966,300 & 0,150 & 0,701 & 0,240 & 0,947 & 0,00 \\
+Onda amortecida & gplearn & Mistral & 25 & 0,060 & 23,222 & 0,009 & 945,481 & 0,040 & 0,685 & 0,040 & 0,947 & 0,00 \\
+Onda amortecida & gplearn & Falcon & 24 & 0,090 & 23,713 & 0,020 & 970,968 & 0,070 & 0,706 & 0,100 & 0,944 & 0,00 \\
+\bottomrule
+\end{tabular}%
+}
+\vspace{1mm}
+\parbox{0.98\textwidth}{\footnotesize Artigo \cite{taskin}: valores publicados (Tabela 2; Tabela 5 suplementar). $1-R^2$ foi calculado como $1-R^2_{artigo}$; distância do artigo como $1-\text{tree score}$. Atual: média do CSV, em que distância menor é melhor. Estrut. é a proporção de correspondência estrutural (métrica adicional, não reportada no artigo). As linhas publicadas para LLaMA são omitidas porque não há resultados locais correspondentes nos CSVs.}
+\end{table*}
+\end{comment}
+
+\begin{comment}
+\begin{table*}[t]
+\centering
+\caption{Tempos publicados e tempos do perfil literal para condições com LLM presentes nos dois conjuntos.}
+\label{tab:literal-time}
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\renewcommand{\arraystretch}{0.92}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lllrrrrrrr@{}}
+\toprule
+Cenário & RS & LLM & $n$ & \multicolumn{2}{c}{Tempo RS (s)} & \multicolumn{2}{c}{Tempo LLM (s)} & \multicolumn{2}{c}{Razão LLM/RS} \\
+ & & & & Artigo & Atual & Artigo & Atual & Artigo & Atual \\
+\midrule
+Queda livre & DEAP & Mistral & 25 & 7,800 & 0,021 & 55,100 & 16,892 & 7,10 & 813,02 \\
+Queda livre & DEAP & Falcon & 25 & 7,400 & 0,025 & 49,300 & 21,814 & 0,00 & 873,82 \\
+\addlinespace[1pt]
+Queda livre & PySR & Mistral & 25 & 169,900 & 2,244 & 56,600 & 7,536 & 0,30 & 3,36 \\
+Queda livre & PySR & Falcon & 25 & 154,900 & 2,236 & 47,800 & 9,024 & 0,00 & 4,04 \\
+\addlinespace[1pt]
+Queda livre & gplearn & Mistral & 25 & 1,700 & 5,436 & 54,000 & 489,624 & 31,00 & 90,08 \\
+Queda livre & gplearn & Falcon & 25 & 1,700 & 5,727 & 36,100 & 564,242 & 0,10 & 98,52 \\
+\midrule
+MHS & DEAP & Mistral & 25 & 7,200 & 0,020 & 54,200 & 15,529 & 7,50 & 763,41 \\
+MHS & DEAP & Falcon & 25 & 7,200 & 0,024 & 38,200 & 21,597 & 0,00 & 902,47 \\
+\addlinespace[1pt]
+MHS & PySR & Mistral & 25 & 183,000 & 0,745 & 56,800 & 4,698 & 0,30 & 6,31 \\
+MHS & PySR & Falcon & 25 & 186,200 & 0,669 & 41,900 & 5,721 & 0,00 & 8,55 \\
+\addlinespace[1pt]
+MHS & gplearn & Mistral & 25 & 1,700 & 0,393 & 43,100 & 58,058 & 24,90 & 147,86 \\
+MHS & gplearn & Falcon & 25 & 1,700 & 0,381 & 26,000 & 66,579 & 0,10 & 174,85 \\
+\midrule
+Onda amortecida & DEAP & Mistral & 25 & 7,300 & 0,019 & 48,500 & 15,085 & 6,60 & 773,62 \\
+Onda amortecida & DEAP & Falcon & 25 & 7,300 & 0,025 & 35,600 & 22,650 & 0,00 & 895,91 \\
+\addlinespace[1pt]
+Onda amortecida & PySR & Mistral & 25 & 173,000 & 1,938 & 55,100 & 10,692 & 0,30 & 5,52 \\
+Onda amortecida & PySR & Falcon & 25 & 169,900 & 1,951 & 30,700 & 16,420 & 0,00 & 8,41 \\
+\addlinespace[1pt]
+Onda amortecida & gplearn & Mistral & 25 & 1,800 & 42,943 & 53,500 & 994,793 & 30,40 & 23,17 \\
+Onda amortecida & gplearn & Falcon & 24 & 1,700 & 29,401 & 39,500 & 1174,838 & 0,10 & 39,96 \\
+\bottomrule
+\end{tabular}%
+}
+\vspace{1mm}
+\parbox{0.98\textwidth}{\footnotesize Artigo \cite{taskin}: tempos da Tabela 6 suplementar, por execução. Atual: médias registradas no CSV literal; razão calculada como tempo LLM/tempo RS a partir das médias. `---` indica ausência de valor publicado. A comparação de tempos é descritiva, pois versões de implementação, hardware e política de cache podem diferir.}
+\end{table*}
+\end{comment}
+
+
+\begin{comment}
+\begin{table*}[t]
+\centering
+\caption{Tempos do artigo e do perfil adjusted exploratório para queda livre.}
+\label{tab:adjusted-time}
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lllrrrrrrr@{}}
+\toprule
+Cenário & RS & LLM & $n$ & \multicolumn{2}{c}{Tempo RS (s)} & \multicolumn{2}{c}{Tempo LLM (s)} & \multicolumn{2}{c}{Razão LLM/RS} \\
+ & & & & Artigo & Atual & Artigo & Atual & Artigo & Atual \\
+\midrule
+Queda livre & DEAP & Mistral & 1 & 7,800 & 0,060 & 55,100 & 23,586 & 7,10 & 396,25 \\
+Queda livre & DEAP & Falcon & 1 & 7,400 & 0,067 & 49,300 & 44,815 & 0,00 & 666,32 \\
+\addlinespace[1pt]
+Queda livre & PySR & Mistral & 1 & 169,900 & 0,689 & 56,600 & 3,128 & 0,30 & 4,54 \\
+Queda livre & PySR & Falcon & 1 & 154,900 & 0,691 & 47,800 & 3,191 & 0,00 & 4,62 \\
+\addlinespace[1pt]
+Queda livre & gplearn & Mistral & 1 & 1,700 & 1,059 & 54,000 & 117,793 & 31,00 & 111,26 \\
+Queda livre & gplearn & Falcon & 1 & 1,700 & 1,008 & 36,100 & 177,790 & 0,10 & 176,35 \\
+\bottomrule
+\end{tabular}%
+}
+\vspace{1mm}
+\parbox{0.98\textwidth}{\footnotesize Artigo \cite{taskin}: valores da Tabela 6 suplementar. Atual: tempos do CSV adjusted, uma execução por condição. A comparação é descritiva: o perfil adjusted altera o protocolo e seus tempos não devem ser interpretados como reprodução direta.}
+\end{table*}
+
+\end{comment}
+
+\appendices
+\section{Discovered Equations for Org2 and Org3}
+\label{app:equations}
+
+Fig.~\ref{fig:otft_equations_appendix} completes Fig.~\ref{fig:otft_equations} for the two remaining devices. For Org2 the refitted program reduces to a cubic polynomial after the order-10 coefficients cancel, and for Org3 to a fourth-degree polynomial with twelve terms. The baselines again select rational functions of one or two inputs, mostly of $V_G$ alone.
+
+\input{tabs/otft_equations_appendix}
+
+\clearpage
+
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+\end{document}
