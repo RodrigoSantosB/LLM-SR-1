@@ -28,6 +28,12 @@ import requests
 import json
 import http.client
 import os
+import re
+import hashlib
+import logging
+import threading
+import concurrent.futures
+import textwrap
 
 
 
@@ -305,3 +311,207 @@ class LocalLLM(LLM):
             
             return response if self._batch_inference else response[0]
 
+
+
+
+_THINK_BLOCK = re.compile(r'<think>.*?</think>', re.DOTALL | re.IGNORECASE)
+_UNCLOSED_THINK = re.compile(r'<think>.*\Z', re.DOTALL | re.IGNORECASE)
+_FENCED_BLOCK = re.compile(r'```[ \t]*(?:python|py)?[ \t]*\n(.*?)(?:```|\Z)', re.DOTALL | re.IGNORECASE)
+_DEF_NAME = re.compile(r'^def\s+([A-Za-z_]\w*)\s*\(', re.MULTILINE)
+
+
+def _strip_thinking(text: str) -> str:
+    """Remove <think>...</think> reasoning (and an unterminated trailing <think> block)."""
+    text = _THINK_BLOCK.sub('', text)
+    text = _UNCLOSED_THINK.sub('', text)
+    return text.replace('</think>', '')
+
+
+def _normalize_chat_response(text: str, target_name: str | None) -> str:
+    """Turn a chat answer into ``def <name>(...):`` + body so `_extract_body` can trim it.
+
+    Chat models usually answer with a fenced code block that repeats the (possibly
+    multi-line) signature. `_extract_body` assumes a one-line ``def``, so the signature
+    is collapsed here; the function to complete (the last ``def`` in the prompt) is
+    preferred over earlier versions the model may have echoed.
+    """
+    blocks = [b for b in _FENCED_BLOCK.findall(text) if 'def ' in b or 'return' in b]
+    if blocks:
+        preferred = [b for b in blocks if target_name and f'def {target_name}' in b]
+        text = (preferred or blocks)[0]
+    lines = text.splitlines()
+    # Tokenizers such as Mistral's may emit a leading space before an unfenced ``def``.
+    lines = [line.lstrip() if re.match(r'^ {1,3}def\s', line) else line for line in lines]
+    def_lines = [i for i, line in enumerate(lines) if line.startswith('def ')]
+    if not def_lines:
+        # Body-only answer: make sure it is indented as a function body.
+        return '\n'.join(line if not line.strip() or line[:1].isspace() else '    ' + line
+                         for line in lines)
+    start = def_lines[0]
+    if target_name:
+        for i in def_lines:
+            if lines[i].startswith(f'def {target_name}'):
+                start = i
+                break
+    # Skip a multi-line signature: stop at the line that closes the parentheses and ends with ':'.
+    depth, end = 0, start
+    for i in range(start, len(lines)):
+        code = lines[i].split('#', 1)[0]
+        depth += code.count('(') + code.count('[') - code.count(')') - code.count(']')
+        if depth <= 0 and code.rstrip().endswith(':'):
+            end = i
+            break
+    else:
+        end = start
+    body = []
+    for line in lines[end + 1:]:
+        if line.strip() and not line[:1].isspace():
+            break  # trailing prose / next top-level statement
+        body.append(line)
+    body = textwrap.indent(textwrap.dedent('\n'.join(body)), '    ').splitlines()
+    return '\n'.join([f'def {target_name or "equation"}(...):'] + body)
+
+
+class OpenAICompatLLM(LocalLLM):
+    """Sampler for OpenAI-compatible chat servers (llama.cpp ``llama-server``, vLLM, ...).
+
+    Uses the same prompt composition as `LocalLLM` (so RAG context is identical), sends
+    ``samples_per_prompt`` chat-completion requests concurrently, and logs every call to
+    ``<rag_log_dir>/llm_calls.jsonl``.
+    """
+
+    # Chat models otherwise answer with long prose and hit max_tokens before the code.
+    # Sent as a system message so the user content (incl. RAG context) is unchanged.
+    SYSTEM_PROMPT = (
+        "You write Python code only. Reply with a single ```python code block containing the "
+        "complete implementation of the last, unfinished function in the user's message "
+        "(same name and signature). Do not write a docstring or any text outside the code "
+        "block; use at most a few short comments. Keep the function body under 20 lines."
+    )
+
+    MAX_ATTEMPTS = 6
+    MAX_BACKOFF_S = 60.0
+    REQUEST_TIMEOUT_S = 900
+
+    def __init__(self, samples_per_prompt: int, trim: bool = True) -> None:
+        super().__init__(samples_per_prompt, batch_inference=False, trim=trim)
+        self._request_counter = 0
+        self._lock = threading.Lock()
+        self._logged_prompts: set[str] = set()
+
+    def draw_samples(self, prompt: str, config: config_lib.Config) -> Collection[str]:
+        target_name = None
+        names = _DEF_NAME.findall(prompt)
+        if names:
+            target_name = names[-1]
+        full_prompt = self._compose_prompt(prompt, config)
+        prompt_hash = hashlib.sha256(full_prompt.encode('utf-8')).hexdigest()[:16]
+        with self._lock:
+            first_index = self._request_counter
+            self._request_counter += self._samples_per_prompt
+        indices = range(first_index, first_index + self._samples_per_prompt)
+        workers = max(1, min(self._samples_per_prompt, 4))
+        with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+            texts = list(pool.map(
+                lambda i: self._chat_once(full_prompt, prompt_hash, i, config), indices))
+        samples = []
+        for text in texts:
+            text = _normalize_chat_response(_strip_thinking(text), target_name)
+            samples.append(_extract_body(text, config) if self._trim else text)
+        return samples
+
+    def _payload(self, prompt: str, request_index: int, config: config_lib.Config) -> dict:
+        payload = {
+            'messages': [{'role': 'system', 'content': self.SYSTEM_PROMPT},
+                         {'role': 'user', 'content': prompt}],
+            'temperature': config.temperature,
+            'top_p': config.top_p,
+            'max_tokens': config.max_tokens,
+            'stream': False,
+        }
+        if config.llm_model:
+            payload['model'] = config.llm_model
+        if config.seed is not None:
+            payload['seed'] = int(config.seed) + request_index
+        if config.disable_thinking:
+            payload['chat_template_kwargs'] = {'enable_thinking': False}
+        return payload
+
+    def _chat_once(self, prompt: str, prompt_hash: str, request_index: int,
+                   config: config_lib.Config) -> str:
+        url = config.llm_base_url.rstrip('/') + '/chat/completions'
+        payload = self._payload(prompt, request_index, config)
+        headers = {'Content-Type': 'application/json'}
+        api_key = os.environ.get('LLM_API_KEY')
+        if api_key:
+            headers['Authorization'] = f'Bearer {api_key}'
+        last_error = None
+        for attempt in range(1, self.MAX_ATTEMPTS + 1):
+            started = time.time()
+            try:
+                response = requests.post(url, json=payload, headers=headers,
+                                         timeout=(10, self.REQUEST_TIMEOUT_S))
+                latency = time.time() - started
+                if response.status_code != 200:
+                    raise RuntimeError(f'HTTP {response.status_code}: {response.text[:300]}')
+                data = response.json()
+                choice = data['choices'][0]
+                message = choice.get('message') or {}
+                content = message.get('content') or ''
+                self._log_call(config, {
+                    'request_index': request_index,
+                    'attempt': attempt,
+                    'seed': payload.get('seed'),
+                    'prompt_sha256_16': prompt_hash,
+                    'model': data.get('model'),
+                    'finish_reason': choice.get('finish_reason'),
+                    'latency_s': round(latency, 3),
+                    'usage': data.get('usage'),
+                    'timings': data.get('timings'),
+                    'reasoning_chars': len(message.get('reasoning_content') or ''),
+                    'response': content,
+                }, prompt, prompt_hash)
+                return content
+            except Exception as exc:  # noqa: BLE001 - retried and logged below
+                last_error = f'{type(exc).__name__}: {exc}'
+                logging.warning('LLM request %d attempt %d/%d failed: %s',
+                                request_index, attempt, self.MAX_ATTEMPTS, last_error)
+                self._log_call(config, {
+                    'request_index': request_index,
+                    'attempt': attempt,
+                    'prompt_sha256_16': prompt_hash,
+                    'latency_s': None,
+                    'error': last_error,
+                }, None, prompt_hash)
+                if attempt < self.MAX_ATTEMPTS:
+                    time.sleep(min(self.MAX_BACKOFF_S, 2.0 ** attempt))
+        raise RuntimeError(
+            f'LLM server at {url} failed {self.MAX_ATTEMPTS} times for request '
+            f'{request_index}; last error: {last_error}')
+
+    def _log_call(self, config: config_lib.Config, record: dict, prompt: str | None,
+                  prompt_hash: str) -> None:
+        log_dir = getattr(config, 'rag_log_dir', None)
+        if not log_dir:
+            return
+        record = {'time': round(time.time(), 3), **record}
+        with self._lock:
+            # The full prompt is stored once per distinct prompt (shared by its samples).
+            if prompt is not None and prompt_hash not in self._logged_prompts:
+                self._logged_prompts.add(prompt_hash)
+                record['prompt'] = prompt
+                if len(self._logged_prompts) == 1:
+                    record['system_prompt'] = self.SYSTEM_PROMPT
+            os.makedirs(log_dir, exist_ok=True)
+            with open(os.path.join(log_dir, 'llm_calls.jsonl'), 'a', encoding='utf-8') as f:
+                f.write(json.dumps(record, ensure_ascii=False) + '\n')
+
+
+def select_llm_class(config: config_lib.Config) -> Type[LLM]:
+    """Return the LLM sampler class matching ``config.llm_backend``."""
+    backend = getattr(config, 'llm_backend', 'legacy')
+    if backend == 'openai':
+        return OpenAICompatLLM
+    if backend == 'legacy':
+        return LocalLLM
+    raise ValueError(f'Unknown llm_backend {backend!r}; expected "legacy" or "openai".')

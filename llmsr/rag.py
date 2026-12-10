@@ -35,6 +35,12 @@ ARXIV_QUERIES = {
     "oscillator2": "all:nonlinear AND all:oscillator AND all:driven",
     "bactgrow": "all:Escherichia AND all:coli AND all:growth AND all:kinetics",
     "stressstrain": "all:stress AND all:strain AND all:constitutive AND all:materials",
+    # The plain phrase query 'all:"organic thin-film transistor" AND all:model' returns
+    # only 6 papers; adding the plural and the OFET phrasing yields ~28.
+    "otft": (
+        '(all:"organic thin-film transistor" OR all:"organic thin-film transistors" '
+        'OR all:"organic field-effect transistors") AND all:model'
+    ),
 }
 
 RETRIEVAL_QUERIES = {
@@ -54,6 +60,11 @@ RETRIEVAL_QUERIES = {
         "material stress strain constitutive equation deformation plasticity "
         "temperature mechanical response"
     ),
+    "otft": (
+        "organic thin-film transistor drain current threshold voltage subthreshold slope "
+        "field-effect mobility power law gate overdrive saturation linear regime contact "
+        "resistance compact model"
+    ),
 }
 
 # Quantum-device papers share generic oscillator terms but are not useful for
@@ -64,7 +75,59 @@ OSCILLATOR_TITLE_EXCLUSIONS = (
 
 # The source article gives the exact target equation for oscillator1. Excluding
 # it prevents a retrieval experiment from becoming a lookup of the answer.
-EXCLUDED_ARXIV_IDS = {"oscillator1": {"2404.18400"}}
+EXCLUDED_ARXIV_IDS = {"oscillator1": {"2404.18400"}, "otft": set()}
+
+
+def resolve_problem_key(problem_name: str) -> str:
+    """Map a run's problem name to its literature key (e.g. org2_otft_synthetic -> otft)."""
+    if problem_name in ARXIV_QUERIES:
+        return problem_name
+    if "otft" in problem_name.lower():
+        return "otft"
+    return problem_name
+
+
+# The synthetic p-OTFT data are generated with the virtual-source / VSED organic compact
+# model of Lima & Blawid (Model_OTFT: Jfree = Jth * q**L, Fsat saturation function).
+# Papers presenting that model would hand the LLM the generator, so they and any passage
+# reproducing its formula are excluded.
+OTFT_GENERATOR_TITLES = (
+    "modeling organic thin-film transistors based on the virtual source concept",
+    "self-consistent extraction of mobility and series resistance",
+)
+OTFT_GENERATOR_AUTHORS = ("blawid", "lima")
+
+
+def _reveals_otft_generator(text: str) -> bool:
+    """Reject text that states the virtual-source (VSED) organic-TFT generator structure."""
+    normalized = text.lower().replace("\u2212", "-").replace("\u2013", "-")
+    compact = re.sub(r"[^a-z0-9]+", "", normalized)
+    if re.search(r"\bvsed\b", normalized):  # name of the generator's model family
+        return True
+    virtual_source = "virtualsource" in compact
+    saturation_function = "fsat" in compact
+    power_term = bool(
+        re.search(r"q[_\s{}a-z]{0,8}\^\s*\{?\s*l\b", normalized)   # q^l, q_{tot}^{l}
+        or re.search(r"\bj\s*_?\s*\{?th\}?\b", normalized)          # J_th prefactor
+    )
+    # The distinctive saturation function together with the virtual-source framing or
+    # the charge power law; generic OTFT discussion (mobility, Vth, power laws) is kept.
+    return saturation_function and (virtual_source or power_term)
+
+
+def _is_otft_generator_paper(paper: "Paper") -> bool:
+    title = paper.title.lower()
+    if any(t in title for t in OTFT_GENERATOR_TITLES):
+        return True
+    title_abstract = f"{paper.title} {paper.abstract}".lower()
+    if ("virtual source" in title_abstract or "virtual-source" in title_abstract) and \
+            "organic" in title_abstract and ("transistor" in title_abstract or "tft" in title_abstract):
+        return True
+    head = paper.text[:3000].lower()
+    if all(author in head for author in OTFT_GENERATOR_AUTHORS) and (
+            "virtual source" in head or "virtual-source" in head):
+        return True
+    return _reveals_otft_generator(paper.text)
 
 
 @dataclass(frozen=True)
@@ -135,6 +198,7 @@ def _extract_full_text(paper_id: str, timeout: int = 20) -> str:
 def _search_arxiv(
     problem_name: str, max_papers: int = MAX_PAPERS, timeout: int = 20
 ) -> list[Paper]:
+    problem_name = resolve_problem_key(problem_name)
     if problem_name not in ARXIV_QUERIES:
         raise ValueError(
             f"No arXiv query is configured for problem {problem_name!r}. "
@@ -200,6 +264,9 @@ def _reveals_oscillator1_equation(text: str) -> bool:
 
 
 def _exclude_paper(problem_name: str, paper: Paper) -> bool:
+    problem_name = resolve_problem_key(problem_name)
+    if problem_name == "otft" and _is_otft_generator_paper(paper):
+        return True
     if paper.paper_id in EXCLUDED_ARXIV_IDS.get(problem_name, set()):
         return True
     if problem_name == "oscillator1":
@@ -243,6 +310,7 @@ class ArxivLiteratureRAG:
         max_papers: int = MAX_PAPERS,
         timeout: int = 20,
     ) -> None:
+        problem_name = resolve_problem_key(problem_name)
         if problem_name not in ARXIV_QUERIES:
             raise ValueError(f"Unsupported RAG problem: {problem_name!r}")
         if top_k < 1 or max_papers < 1:
@@ -320,6 +388,8 @@ class ArxivLiteratureRAG:
         for paper in papers:
             for chunk in _chunk_text(paper.text):
                 if self.problem_name == "oscillator1" and _reveals_oscillator1_equation(chunk):
+                    continue
+                if self.problem_name == "otft" and _reveals_otft_generator(chunk):
                     continue
                 chunks.append((paper, chunk))
         if not chunks:

@@ -7,7 +7,27 @@ from typing import List, Dict
 import logging
 import json
 from llmsr import code_manipulation
-from torch.utils.tensorboard import SummaryWriter
+
+
+class _NullSummaryWriter:
+    """Fallback used when no TensorBoard writer backend (torch/tensorboardX) is installed."""
+
+    def __getattr__(self, name):
+        return lambda *args, **kwargs: None
+
+
+def _make_summary_writer(log_dir: str):
+    # torch is only needed for TensorBoard curves; numpy-only specs must not require it.
+    try:
+        from torch.utils.tensorboard import SummaryWriter
+    except ImportError:
+        try:
+            from tensorboardX import SummaryWriter
+        except ImportError:
+            logging.warning('Neither torch nor tensorboardX is installed; TensorBoard curves are '
+                            'disabled (samples/*.json are still written).')
+            return _NullSummaryWriter()
+    return SummaryWriter(log_dir=log_dir)
 
 
 class Profiler:
@@ -39,7 +59,7 @@ class Profiler:
         self._all_sampled_functions: Dict[int, code_manipulation.Function] = {}
 
         if log_dir:
-            self._writer = SummaryWriter(log_dir=log_dir)
+            self._writer = _make_summary_writer(log_dir)
 
         self._each_sample_best_program_score = []
         self._each_sample_evaluate_success_program_num = []
@@ -85,7 +105,9 @@ class Profiler:
         content = {
             'sample_order': sample_order,
             'function': function_str,
-            'score': score
+            'score': score,
+            'sample_time': programs.sample_time,
+            'evaluate_time': programs.evaluate_time,
         }
         path = os.path.join(self._json_dir, f'samples_{sample_order}.json')
         with open(path, 'w') as json_file:

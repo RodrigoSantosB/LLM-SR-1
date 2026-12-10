@@ -121,6 +121,36 @@ Repeat with several seeds. Compare the best train scores and inspect the
 retrieved passages in each `rag_sources.json`; evaluate discovered equations on
 the ID/OOD CSVs before interpreting an improvement as generalization.
 
+Problem names containing `otft` (e.g. `org1_otft_synthetic`) share the `otft`
+literature key. For it, papers presenting the virtual-source/VSED organic TFT
+model used to generate the synthetic data (Lima & Blawid), and passages stating
+its `Fsat` / `q^L` structure, are excluded.
+
+### Local OpenAI-compatible servers (llama.cpp `llama-server`)
+
+Any OpenAI-compatible chat server can be used with `--llm_backend openai`
+(the default `legacy` backend keeps the original `llm_engine` / OpenAI-API behaviour).
+Start a server, e.g. `~/llm/qwen4.sh -np 4` or `~/llm/mistral7b.sh`
+(API at `http://127.0.0.1:8080/v1`), then:
+
+```
+python main.py --problem_name oscillator1 \
+               --spec_path ./specs/specification_oscillator1_numpy.txt \
+               --log_path ./logs/oscillator1_qwen4_s7 --seed 7 \
+               --llm_backend openai --llm_base_url http://127.0.0.1:8080/v1 \
+               --llm_model qwen4-35b --temperature 0.8 --top_p 0.9 --max_tokens 512
+```
+
+The four samples per prompt are requested concurrently (use `-np 4` on the
+server), each with seed `seed + request index`. Thinking is disabled through
+`chat_template_kwargs` (`--enable_thinking` to allow it) and any `<think>` block
+is stripped. A short system message asks for a single code block. Every run
+writes `run_manifest.json` (argv, config, server model/context/quantization,
+GPU/CPU/RAM, package versions, git commits, start/end time, sample counts) and,
+for this backend, `llm_calls.jsonl` (latency, token usage, responses; each
+distinct prompt is stored once). Set `LLM_API_KEY` if the server requires a key.
+The OTFT batch is driven by `report/run_llm_comparison.sh qwen4|mistral7b`.
+
 For more example scripts, check `run_llmsr.sh`. 
 
 

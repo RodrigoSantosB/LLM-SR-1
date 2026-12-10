@@ -58,6 +58,13 @@ class Config:
        problem_name (str): Benchmark name used to select the literature query
        rag_log_dir (str | None): Directory where retrieved sources are recorded
        rag_cache_dir (str | None): Local literature cache directory
+       llm_backend (str): "legacy" (llm_engine protocol on :5000 or OpenAI cloud API via
+           use_api) or "openai" (any OpenAI-compatible server, e.g. llama.cpp llama-server)
+       llm_base_url (str): Base URL of the OpenAI-compatible server (ending in /v1)
+       llm_model (str | None): Model name/alias sent in requests (None -> server default)
+       temperature, top_p, max_tokens: Sampling settings for the "openai" backend
+       seed (int | None): Base sampling seed; each request uses seed + request counter
+       disable_thinking (bool): Ask reasoning chat templates (Qwen) to skip thinking
    """
     experience_buffer: ExperienceBufferConfig = dataclasses.field(default_factory=ExperienceBufferConfig)
     num_samplers: int = 1 
@@ -70,6 +77,14 @@ class Config:
     problem_name: str = "oscillator1"
     rag_log_dir: str | None = None
     rag_cache_dir: str | None = None
+    llm_backend: str = "legacy"
+    llm_base_url: str = "http://127.0.0.1:8080/v1"
+    llm_model: str | None = None
+    temperature: float = 0.8
+    top_p: float = 0.9
+    max_tokens: int = 512
+    seed: int | None = None
+    disable_thinking: bool = True
 
 
 @dataclasses.dataclass()
