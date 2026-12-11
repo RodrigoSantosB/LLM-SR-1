@@ -15,7 +15,7 @@ $I_{leak}=6.5\times10^{-11}$~A
 \end{minipage}\hfill
 \begin{minipage}[t]{0.505\textwidth}\vspace{0pt}
 \begin{tcolorbox}[enhanced,colback=white,colframe=black!45,boxrule=0.5pt,arc=4pt,left=3pt,right=3pt,top=3pt,bottom=3pt]
-{\color{red!75!black}\textbf{\small LLM-SR (original run)}}\hfill{\scriptsize\color{black!60} model n/r, no RAG}\par\vspace{1pt}
+{\color{red!75!black}\textbf{\small LLM-SR (initial run)}}\hfill{\scriptsize\color{black!60} LLM n/r, no RAG}\par\vspace{1pt}
 \begin{lstlisting}[style=eqprog]
 def equation(Vg, Vd, p):
     return p[0] + p[1] * Vg + p[2] * Vd + p[3] * Vg**2 + p[4] * Vd**2
@@ -67,7 +67,7 @@ $I_{leak}=2.0\times10^{-11}$~A
 \end{minipage}\hfill
 \begin{minipage}[t]{0.505\textwidth}\vspace{0pt}
 \begin{tcolorbox}[enhanced,colback=white,colframe=black!45,boxrule=0.5pt,arc=4pt,left=3pt,right=3pt,top=3pt,bottom=3pt]
-{\color{red!75!black}\textbf{\small LLM-SR (original run)}}\hfill{\scriptsize\color{black!60} model n/r, no RAG}\par\vspace{1pt}
+{\color{red!75!black}\textbf{\small LLM-SR (initial run)}}\hfill{\scriptsize\color{black!60} LLM n/r, no RAG}\par\vspace{1pt}
 \begin{lstlisting}[style=eqprog]
 def equation(Vg, Vd, p):
     return (
@@ -118,6 +118,6 @@ fitted threshold $V_t = 9.37$~V (generator $V_{th0} = 10.0$~V)
 \end{minipage}
 \par\vspace{6pt}
 \makebox[0.215\textwidth]{\footnotesize (a) Ground truth (VSED)}\hfill\makebox[0.505\textwidth]{\footnotesize (b) LLM-SR programs and fitted forms}\hfill\makebox[0.255\textwidth]{\footnotesize (c) Baseline SR models}
-\caption{\textbf{Discovered equations for the synthetic p-OTFTs Org1 (top) and Org4 (bottom).} (a) Simulated transfer curves (gray: train, blue: test ID, orange: test OOD; dashed: $V_{th0}$) and the virtual-source (VSED) model that generated them, with the device parameters. (b) Program selected by the original LLM-SR run and by Qwen4-35B-A3B (of its two runs, the one with the better training score), with docstrings removed and names shortened ($V_g=|V_{GS}|$, $V_d=|V_{DS}|$, \texttt{p}: parameter vector); below each program, its form after refitting the constants on the training curves (three significant figures) or, for programs that SymPy cannot simplify, the fitted threshold. (c) Expressions selected by the baselines, simplified with SymPy (protected divisions by an identically zero sub-tree evaluate to one). All expressions predict $\hat y=\log_{10}(|I_D|/\mathrm{A})$ with $V_G=|V_{GS}|$ and $V_D=|V_{DS}|$ in volts. As in Fig.~4 of \cite{shojaee2025llm}, green marks a recovered term of the generator: a fitted threshold in a clipped gate overdrive $\max(V_G-V_t,0)$; gray boxes contain none. Qwen4 run shown: Org1: RAG; Org4: no RAG.}
+\caption{Discovered expressions for Org1 (top) and Org4 (bottom). (a) Simulated transfer curves (gray: train; blue: test ID; orange: test OOD; dashed: $V_{th0}$) and the generating VSED model. (b) Best program of the initial run and of Qwen4-35B-A3B (100 samples, the run with the better training score), with shortened names ($V_g=|V_{GS}|$, $V_d=|V_{DS}|$, \texttt{p}: parameters) and, below it, the refitted form or the fitted threshold. (c) Baseline expressions simplified with SymPy. Green: the program contains a clipped gate overdrive $\max(V_G-V_t,0)$ with a fitted threshold. Qwen4 run shown: Org1: RAG; Org4: no RAG.}
 \label{fig:otft_equations}
 \end{figure*}

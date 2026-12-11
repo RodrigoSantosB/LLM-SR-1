@@ -130,7 +130,7 @@ def _budget_runs(budget: int) -> list:
 
 OTFT_RUNS: list[OtftRun] = [
     OtftRun(
-        "LLM-SR (original run)",
+        "LLM-SR (initial run)",
         logs={org: OTFT / "logs" / d for org, d in ARCHIVED.items()},
         archived={org: OTFT / "results" / f"{d}_curves" for org, d in ARCHIVED.items()},
         in_figures=True,
@@ -254,7 +254,7 @@ BUDGETS = {101: "100", 1001: "1K", 10001: "10K"}
 
 
 def _sci(v) -> str:
-    return "N/A" if v is None or not np.isfinite(v) else f"{v:.6e}"
+    return "--" if v is None or not np.isfinite(v) else f"{v:.2e}"
 
 
 def build_benchmark_table(df) -> None:
@@ -282,11 +282,11 @@ def build_benchmark_table(df) -> None:
             for prob in BENCHMARKS:
                 runs = sub[sub["problem"] == prob]
                 if runs.empty:
-                    cells += ["N/A", "N/A"]
+                    cells += ["--", "--"]
                     continue
                 r = runs.loc[runs["logged_train_nmse"].idxmin()]
                 cells += [_sci(r["ID_NMSE"]), _sci(r["OOD_NMSE"])]
-            label = f"LLM-SR (Our: local LLM; {budget}; {'RAG' if rag else 'No RAG'})"
+            label = f"LLM-SR (Mistral-7B; {budget}; {'RAG' if rag else 'no RAG'})"
             lines.append(label + " & " + " & ".join(cells) + r" \\")
     _write(TABS / "tab_benchmark_local.tex", "\n".join(lines) + "\n")
 
@@ -912,7 +912,7 @@ def build_equation_figures(records: list[dict], baselines: dict, data: dict) -> 
         ])
 
     def llmsr_block(org):
-        blocks = [program_block("original run", r"model n/r, no RAG", ref[org], org)]
+        blocks = [program_block("initial run", r"LLM n/r, no RAG", ref[org], org)]
         if org in qwen:
             q = qwen[org]
             blocks.append(program_block("Qwen4-35B-A3B", "RAG" if q["run"].rag else "no RAG", q, org))
@@ -965,24 +965,19 @@ def build_equation_figures(records: list[dict], baselines: dict, data: dict) -> 
         return "; ".join(f"{o}: {'RAG' if qwen[o]['run'].rag else 'no RAG'}" for o in orgs if o in qwen)
 
     cap_common = (
-        r"(a) Simulated transfer curves (gray: train, blue: test ID, orange: test OOD; dashed: $V_{th0}$) and the "
-        r"virtual-source (VSED) model that generated them, with the device parameters. (b) Program selected by the "
-        r"original LLM-SR run and by Qwen4-35B-A3B (of its two runs, the one with the better training score), with "
-        r"docstrings removed and names shortened ($V_g=|V_{GS}|$, $V_d=|V_{DS}|$, \texttt{p}: parameter vector); "
-        r"below each program, its form after refitting the constants on the training curves (three significant "
-        r"figures) or, for programs that SymPy cannot simplify, the fitted threshold. (c) Expressions selected by "
-        r"the baselines, simplified with SymPy (protected divisions by an identically zero sub-tree evaluate to "
-        r"one). All expressions predict $\hat y=\log_{10}(|I_D|/\mathrm{A})$ with $V_G=|V_{GS}|$ and "
-        r"$V_D=|V_{DS}|$ in volts. As in Fig.~4 of \cite{shojaee2025llm}, green marks a recovered term of the "
-        r"generator: a fitted threshold in a clipped gate overdrive $\max(V_G-V_t,0)$; gray boxes contain none.")
+        r"(a) Simulated transfer curves (gray: train; blue: test ID; orange: test OOD; dashed: $V_{th0}$) and the "
+        r"generating VSED model. (b) Best program of the initial run and of Qwen4-35B-A3B (100 samples, the run with "
+        r"the better training score), with shortened names ($V_g=|V_{GS}|$, $V_d=|V_{DS}|$, \texttt{p}: parameters) "
+        r"and, below it, the refitted form or the fitted threshold. (c) Baseline expressions simplified with SymPy. "
+        r"Green: the program contains a clipped gate overdrive $\max(V_G-V_t,0)$ with a fitted threshold.")
     _write(TABS / "otft_equations.tex", figure(
         ("Org1", "Org4"), "fig:otft_equations",
-        r"\textbf{Discovered equations for the synthetic p-OTFTs Org1 (top) and Org4 (bottom).} " + cap_common
+        r"Discovered expressions for Org1 (top) and Org4 (bottom). " + cap_common
         + f" Qwen4 run shown: {qsel(('Org1', 'Org4'))}."))
     _write(TABS / "otft_equations_appendix.tex", figure(
         ("Org2", "Org3"), "fig:otft_equations_appendix",
-        r"\textbf{Discovered equations for Org2 (top) and Org3 (bottom)}, in the format of "
-        r"Fig.~\ref{fig:otft_equations}. " + cap_common + f" Qwen4 run shown: {qsel(('Org2', 'Org3'))}."))
+        r"Discovered expressions for Org2 (top) and Org3 (bottom), in the format of "
+        r"the equation figure of the paper. " + cap_common + f" Qwen4 run shown: {qsel(('Org2', 'Org3'))}."))
 
 
 # ==========================================================================
@@ -1008,12 +1003,12 @@ def _budget_suffix(budget: int) -> str:
     return "" if budget == 100 else f"_{BUDGET_LABEL[budget].lower()}"
 
 
-def build_llm_comparison(records: list[dict], budget: int = 100) -> None:
+def build_llm_comparison(records: list[dict], budget: int = 100) -> list[list[str]]:
     """2x2 table: model x RAG, valid fraction per device, run time, median NMSE and wins."""
     comp = [run for run in OTFT_RUNS if run.model is not None and run.budget == budget]
     by_run = {run.label: {r["org"]: r for r in records if r["run"] is run} for run in comp}
     if not any(len(v) == len(ORGS) for v in by_run.values()):
-        return
+        return []
     # wins: lowest OOD NMSE among the four new configurations, per device
     wins = {run.label: 0 for run in comp}
     for org in ORGS:
@@ -1041,6 +1036,26 @@ def build_llm_comparison(records: list[dict], budget: int = 100) -> None:
     for r in rows:
         lines.append(" & ".join(r) + r" \\")
     _write(TABS / f"tab_llm_comparison{_budget_suffix(budget)}.tex", "\n".join(lines) + "\n")
+    return rows
+
+
+def write_llm_comparison_all(rows_by_budget: dict) -> None:
+    """One table with a budget column (100 / 1K / 10K); wins counted within each budget."""
+    lines = ["% LLM x RAG x budget comparison on the synthetic p-OTFTs (seed 7).",
+             "% Columns: Budget & Model & RAG & valid % Org1..Org4 & mean run time (min) & median NMSE ID & median NMSE OOD & wins within the budget.",
+             "% Generated by report/build_paper_assets.py"]
+    first = True
+    for budget, rows in rows_by_budget.items():
+        if not rows:
+            continue
+        if not first:
+            lines.append(r"\midrule")
+        first = False
+        lab = BUDGET_LABEL.get(budget) or str(budget)
+        for i, r in enumerate(rows):
+            cell = rf"\multirow{{{len(rows)}}}{{*}}{{{lab}}}" if i == 0 else ""
+            lines.append(" & ".join([cell] + r) + r" \\")
+    _write(TABS / "tab_llm_comparison_all.tex", "\n".join(lines) + "\n")
 
 
 def build_llm_convergence(records: list[dict], data: dict, budget: int = 100) -> None:
@@ -1066,7 +1081,7 @@ def build_llm_convergence(records: list[dict], data: dict, budget: int = 100) ->
             idx, best = E.best_so_far(samples)
             ok = np.isfinite(best)
             if run.model is None:
-                st, lab = dict(color="0.55", ls=":"), "original run"
+                st, lab = dict(color="0.55", ls=":"), "initial run"
             else:
                 st = styles[(run.model, run.rag)]
                 lab = f"{run.model}, {'RAG' if run.rag else 'no RAG'}"
@@ -1097,7 +1112,10 @@ def build_run_config() -> None:
         "% Run configuration. New runs: values read from run_manifest.json (llama.cpp /props and /v1/models, host probe).",
         "% Columns: runs & model & params & quant. (GGUF size) & T & top-p & top-k & max tok. & ctx/slot & GPU",
         "% Generated by report/build_paper_assets.py",
-        r"Original$^\dagger$ & n/r$^\ddagger$ & n/r & n/r & n/r$^\ast$ & n/r$^\ast$ & n/r$^\ast$ & 512$^\ast$ & n/r & n/r \\",
+        # Prior runs (provenance survey of the operator, Relatorio.MD): model and GPU inferred from the
+        # shell history and the Hugging Face cache; sampling values are the server defaults (client sends null).
+        r"Benchmarks$^\dagger$ & Mistral-7B-Instruct-v0.3 & 7.2B dense & 4-bit (BnB) & 0.8$^\ast$ & 0.9$^\ast$ & 30$^\ast$ & 512 & n/r & RTX 5070 12~GB$^\dagger$ \\",
+        r"p-OTFT, initial & n/r & n/r & n/r & n/r & n/r & n/r & n/r & n/r & n/r \\",
     ]
     seen = set()
     for run in OTFT_RUNS:
@@ -1120,7 +1138,7 @@ def build_run_config() -> None:
         size_gb = meta.get("size", 0) / 1e9
         mem = int(round(int(str(gpu.get("memory_total", "0")).split()[0]) / 1024))
         lines.append(
-            f"This work (p-OTFT) & {MODEL_TEX.get(run.model, run.model)} & {PARAM_LABEL.get(run.model, 'n/r')} & "
+            f"p-OTFT, 100/1K & {MODEL_TEX.get(run.model, run.model)} & {PARAM_LABEL.get(run.model, 'n/r')} & "
             f"{quant} ({size_gb:.1f}~GB) & {cfg.get('temperature')} & {cfg.get('top_p')} & "
             f"{dflt.get('top_k', 'n/r')} & {cfg.get('max_tokens')} & {srv.get('n_ctx', 'n/r')} & "
             f"{gpu.get('name', 'n/r').replace('NVIDIA GeForce ', '')} {mem}~GB \\\\")
@@ -1155,9 +1173,11 @@ def main() -> None:
     if not args.skip_osc1:
         osc1 = build_osc1()
         build_convergence(osc1, records, data)
+    comp_rows = {}
     for budget in (100, 1000, 10000):
-        build_llm_comparison(records, budget)
+        comp_rows[budget] = build_llm_comparison(records, budget)
         build_llm_convergence(records, data, budget)
+    write_llm_comparison_all(comp_rows)
     build_run_config()
     if args.all_benchmark_runs:
         summarize_benchmark_runs()

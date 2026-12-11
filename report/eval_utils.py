@@ -100,7 +100,17 @@ class Sample:
 
     @property
     def valid(self) -> bool:
-        return self.score is not None and np.isfinite(self.score)
+        # score = -MSE, so a positive score is impossible for a real-valued
+        # program. It happens when the program returns complex numbers: the
+        # specs compute float(np.mean((pred - y)**2)), which drops the imaginary
+        # part, so Re((a+bi)^2) = a^2 - b^2 can be negative. Such samples are
+        # exploits of the scorer, not fits, and are treated as invalid.
+        return (self.score is not None and np.isfinite(self.score)
+                and self.score <= 0)
+
+    @property
+    def score_exploit(self) -> bool:
+        return self.score is not None and np.isfinite(self.score) and self.score > 0
 
 
 def load_samples(log_dir: str | Path) -> list[Sample]:
@@ -166,7 +176,7 @@ def input_names(func: Callable) -> list[str]:
 def predict(func: Callable, X: np.ndarray, params: np.ndarray) -> np.ndarray:
     with np.errstate(all="ignore"), warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        out = func(*(X[:, i] for i in range(X.shape[1])), np.asarray(params, float))
+        out = func(*(X[:, i].copy() for i in range(X.shape[1])), np.asarray(params, float))
     out = np.asarray(out, dtype=float)
     if out.ndim == 0:
         out = np.full(X.shape[0], float(out))

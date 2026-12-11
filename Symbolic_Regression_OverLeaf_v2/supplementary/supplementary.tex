@@ -1,0 +1,167 @@
+\documentclass[onecolumn,10pt]{IEEEtran}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{array}
+\usepackage{multirow}
+\usepackage{xcolor}
+\usepackage{xurl}
+\usepackage{listings}
+\usepackage[most]{tcolorbox}
+\usepackage{adjustbox}
+\usepackage[hidelinks]{hyperref}
+\graphicspath{{../}}
+\lstdefinestyle{eqprog}{
+    language=Python,
+    basicstyle=\ttfamily\fontsize{6.3}{7.4}\selectfont,
+    keywordstyle=\color{blue!60!black},
+    commentstyle=\color{green!40!black},
+    columns=fullflexible, keepspaces=true, showstringspaces=false,
+    breaklines=true, breakatwhitespace=true, frame=none,
+    xleftmargin=0pt, xrightmargin=0pt, aboveskip=0pt, belowskip=2pt
+}
+\makeatletter
+\newcommand{\tabrows}[1]{\@@input ../tabs/#1.tex }
+\makeatother
+\renewcommand{\thesection}{S\arabic{section}}
+\renewcommand{\thetable}{S\arabic{table}}
+\renewcommand{\thefigure}{S\arabic{figure}}
+
+\begin{document}
+\title{Supplementary Material\\[4pt]\large Symbolic Regression via Large Language Models for Organic Thin-Film Transistor Modeling: An Evaluation on Synthetic Data}
+\author{Rodrigo Batista and Yasmin Soares\\Centro de Informática, Universidade Federal de Pernambuco (UFPE), Recife, Brasil}
+\maketitle
+
+This document complements the main paper. Section, table, and figure numbers prefixed with S refer to this document; all others refer to the paper. Code, logs, and the scripts that regenerate every table and figure are available at \url{https://github.com/RodrigoSantosB/LLM-SR}, and the synthetic datasets and p-OTFT run logs at \url{https://github.com/RodrigoSantosB/OTFT-SR-paper}.
+
+\section{Discovered Expressions for Org2 and Org3}
+\label{sec:s1}
+
+Fig.~\ref{fig:otft_equations_appendix} completes the equation figure of the paper for the two remaining devices. For Org2 the refitted program of the initial run reduces to a cubic polynomial after four coefficients of order 10 cancel in pairs, leaving net quadratic coefficients of $-0.005$ and $-0.004$ and three unused parameters. For Org3 it is a fourth-degree polynomial that uses all twelve parameters. The baselines select rational functions of one or two inputs, mostly of $|V_{GS}|$ alone, so that a family of output curves collapses onto a single line.
+
+\input{../tabs/otft_equations_appendix}
+
+\section{Error and Distribution Metrics}
+\label{sec:s2}
+
+Table~\ref{tab:otft_rmse} gives the RMSE of $\log_{10}(|I_D|/\mathrm{A})$ for every run, in decades of current. Table~\ref{tab:otft_ks} gives the two-sample Kolmogorov--Smirnov statistic $D$ between the predicted and simulated values of each split for the initial run and the baselines. The initial run has the lowest $D$ in six of the eight columns; PySR is lower on Org1 ID and Org3 OOD. gplearn and DEAP have $D\geq 0.43$ everywhere. $D$ compares marginal distributions only, so a low $D$ does not imply a low pointwise error: the Org4 OOD NMSE of every method in the KS table is above one.
+
+\begin{table}[h]
+\centering
+\caption{RMSE of $\log_{10}(|I_D|/\mathrm{A})$ in decades (lower is better; best per column in bold). Rows as in the NMSE table of the paper.}
+\label{tab:otft_rmse}
+\footnotesize
+\begin{tabular}{@{}lcccccccc@{}}
+\toprule
+ & \multicolumn{2}{c}{Org1} & \multicolumn{2}{c}{Org2} & \multicolumn{2}{c}{Org3} & \multicolumn{2}{c}{Org4} \\
+\cmidrule(lr){2-3} \cmidrule(lr){4-5} \cmidrule(lr){6-7} \cmidrule(lr){8-9}
+Method & ID & OOD & ID & OOD & ID & OOD & ID & OOD \\
+\midrule
+\tabrows{tab_otft_rmse}
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[h]
+\centering
+\caption{Two-sample Kolmogorov--Smirnov statistic $D$ between predicted and simulated $\log_{10}(|I_D|/\mathrm{A})$ over all points of each split (lower is better; best per column in bold).}
+\label{tab:otft_ks}
+\footnotesize
+\begin{tabular}{@{}lcccccccc@{}}
+\toprule
+ & \multicolumn{2}{c}{Org1} & \multicolumn{2}{c}{Org2} & \multicolumn{2}{c}{Org3} & \multicolumn{2}{c}{Org4} \\
+\cmidrule(lr){2-3} \cmidrule(lr){4-5} \cmidrule(lr){6-7} \cmidrule(lr){8-9}
+Method & ID & OOD & ID & OOD & ID & OOD & ID & OOD \\
+\midrule
+\tabrows{tab_otft_ks}
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Predicted Distributions}
+\label{sec:s3}
+
+Following the distribution comparison of the original LLM-SR paper, Fig.~\ref{fig:otft_distribution} plots the simulated and predicted $\log_{10}|I_D|$ of every point against each input for Org1 and Org4. On Org4, PySR depends only on $|V_{GS}|$ and keeps rising beyond the training range, while the prediction of the initial LLM-SR run falls above about 53~V; neither reproduces the spread of the OOD output curves.
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=\textwidth]{images/results/fig_otft_distribution.pdf}
+    \caption{Simulated and predicted $\log_{10}(|I_D|/\mathrm{A})$ of all points of Org1 (left) and Org4 (right) against $|V_{GS}|$ and $|V_{DS}|$. Dark gray: training points; colored: test ID and OOD points. Shaded bands: fixed biases of the OOD curves.}
+    \label{fig:otft_distribution}
+\end{figure}
+
+\section{Search Progress, Per-Curve Error, and Split Overlap}
+\label{sec:s4}
+
+Fig.~\ref{fig:llm_convergence} shows the best-so-far training NMSE of the 100-sample controlled runs. Most runs were still improving near sample 100.
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=\textwidth]{images/results/fig_llm_convergence.pdf}
+    \caption{Best-so-far training NMSE over the 101 logged samples of each 100-sample p-OTFT run: Mistral-7B (orange) and Qwen4-35B-A3B (blue), without (dashed) and with (solid) RAG; dotted: initial run.}
+    \label{fig:llm_convergence}
+\end{figure}
+
+Per curve, the OOD error grows with the distance between the fixed bias and the training range (Fig.~\ref{fig:ood_bias}). For the initial run on Org4, the output curves at $|V_{GS}|$ of 62--70~V have an RMSE of 0.5--0.7 decades, and those at 82--90~V reach 1.9--3.1 decades. On Org3 most of the OOD error comes from the transfer curves, in the subthreshold floor near $10^{-14}$~A.
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=0.85\textwidth]{images/results/fig_ood_bias.pdf}
+    \caption{RMSE (decades of current) of each OOD curve as a function of its fixed bias, per method and device.}
+    \label{fig:ood_bias}
+\end{figure}
+
+Table~\ref{tab:split_overlap} measures how far each test curve is from the nearest training curve of the same family. The devices saturate and the drain-induced threshold shift is small, so on Org1, Org2, and Org4 the OOD transfer curves differ from the nearest training transfer curve by less than 0.01 decade on average (Org2: 50~V against 48~V; Org1: 56--60~V against 54~V; Org4: 48--50~V against 46~V). On Org3, three test-ID output curves have the same fixed $|V_{GS}|$ as training curves and differ from them by less than 0.002 decade. Removing these three curves raises the Org3 ID RMSE of the initial run from 0.438 to 0.516 decades and that of PySR from 0.447 to 0.466 (NMSE 0.0756 and 0.0617), so the small advantage of the initial run on Org3 ID depends on the duplicated curves.
+
+\begin{table}[h]
+\centering
+\caption{Distance of each test curve to the nearest training curve of the same family: mean $|\Delta\log_{10}I_D|$ in decades over the overlapping sweep range, and number of curves closer than 0.01 decade.}
+\label{tab:split_overlap}
+\footnotesize
+\begin{tabular}{@{}llcccccc@{}}
+\toprule
+Org & Split & Curves & Min & Median & Max & $<0.01$ \\
+\midrule
+\tabrows{tab_split_overlap}
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Threats to Validity}
+\label{sec:s5}
+
+\begin{table}[h]
+\centering
+\caption{Threats to validity, evidence, impact, and mitigation.}
+\label{tab:threats}
+\footnotesize
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{@{}p{0.15\textwidth}p{0.27\textwidth}p{0.24\textwidth}p{0.25\textwidth}@{}}
+\toprule
+Threat & Evidence & Impact & Mitigation \\
+\midrule
+One run per configuration & Seed 7 only; changes in both directions between devices & Differences between models, budgets, or RAG conditions may be run-to-run variation & Results reported as single searches; several seeds left to future work \\
+Provenance of earlier runs & Benchmark LLM and GPU inferred from the operator's shell history and model cache; LLM of the initial p-OTFT runs not recorded; the client sent no sampling values & Earlier runs cannot be repeated exactly & New runs log the model file, server settings, hardware, prompts, and responses \\
+Refit of the constants & Constants not logged; a single BFGS start can miss the logged solution & Second significant figure and some OOD values depend on the optimizer & Multi-start refit matched to the logged training error; two deviations reported \\
+Score exploit & Complex-valued programs obtained positive scores in four Mistral RAG runs & Corrupted search and selection & Complex predictions rejected; affected runs repeated; positive scores counted as invalid \\
+Near-duplicate test curves & Org3 test-ID output curves within 0.002 decade of training curves; OOD transfer curves within 0.01 decade & ID error understated on Org3; OOD transfer curves test little extrapolation & Curve-distance check (Table~\ref{tab:split_overlap}) \\
+Synthetic devices & All p-OTFT data come from the virtual-source simulator & No claim about measured devices or physical laws & Stated as scope; measured curves left to future work \\
+Leakage through retrieval & The generating compact model is published & RAG could copy the answer & Generator paper and passages with its expression excluded; passages logged \\
+Unequal LLM conditions & Different sizes and quantizations; Mistral partly on CPU at 100 samples & Gap not attributable to model quality alone; run times not comparable & Settings reported; times not used as a speed comparison \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Provenance of the Earlier Runs}
+\label{sec:s6}
+
+The benchmark runs and the initial p-OTFT runs were executed before run manifests were introduced. A read-only survey of the workstation where they ran gives the following; items marked as inferred are not tied to a specific run by a timestamp.
+\begin{itemize}
+\item Benchmark runs: Mistral-7B-Instruct-v0.3 served by a Hugging Face \texttt{transformers} server with 4-bit BitsAndBytes quantization (inferred from the shell history and the model cache). The client sent no sampling values, so the server defaults applied: temperature 0.8, top-$p$ 0.9, top-$k$ 30, at most 512 new tokens. GPU: NVIDIA RTX 5070 with 12~GB (inferred).
+\item Benchmark budgets: verified from the number of logged samples of each run; 100-sample pilot runs and two interrupted runs are excluded from the paper.
+\item Initial p-OTFT runs: executed from analysis notebooks with seed 7, 100 samples, 12 parameters, and no retrieval; the LLM, its quantization, and the sampling settings are not recorded.
+\item Baselines: seed 7; PySR with 50 iterations and 6 populations of 30; gplearn with 20 generations and population 300; DEAP with 20 generations, population 300, and tournament size 3; operators $\{+,-,\times,\div\}$.
+\end{itemize}
+
+\end{document}

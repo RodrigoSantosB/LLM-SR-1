@@ -156,3 +156,18 @@ Uma queda custa no máximo uma execução: ~3–6 h no 1K, 28–60 h no 10K.
    cd ../../OTFT-SR && git add logs/budget1k && git commit -m "Add 1K-sample p-OTFT runs" && git push personal main
    cd ../LLM-SR && git add Symbolic_Regression_OverLeaf_v2 report && git commit -m "Report 1K-sample p-OTFT runs" && git push personal main
    ```
+
+## 8. Validação dos scores (programas complexos) — 11/12/2026
+
+Na primeira rodada de 1K, o Mistral com RAG escreveu programas que retornam números complexos (seguindo uma passagem recuperada sobre "condutividade complexa" de OTFT). O `evaluate` dos specs calculava `float(np.mean((pred - y)**2))`, que descarta a parte imaginária; assim `Re[(a+ib)^2] = a^2 - b^2` podia ser negativo e o score (−MSE) positivo, chegando a 3e73. Esses programas lideraram o buffer e guiaram a busca.
+
+Correções:
+- `OTFT-SR/specifications/*.txt`: `evaluate` agora rejeita predições complexas (`np.iscomplexobj`).
+- `report/eval_utils.py`: amostras com score > 0 contam como inválidas; `predict` passa cópias das colunas de entrada, porque um programa alterava o array in-place e corrompia a avaliação dos seguintes.
+
+As 4 execuções contaminadas estão preservadas em `OTFT-SR/logs/budget1k_complex_exploit/` e foram refeitas com:
+
+```bash
+VARIANTS=rag LOG_ROOT="$PWD/OTFT-SR/logs/budget1k" MAX_SAMPLES=1000 NGL=99 \
+  nohup setsid LLM-SR/report/run_llm_comparison.sh mistral7b > OTFT-SR/logs/budget1k_rerun_mistral_rag.log 2>&1 &
+```
