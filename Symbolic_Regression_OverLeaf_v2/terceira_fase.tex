@@ -224,24 +224,26 @@ On the p-OTFTs, an initial LLM-SR run per device (100 samples, no RAG, LLM not r
 \label{tab:benchmark_results}
 \footnotesize
 \setlength{\tabcolsep}{4pt}
+\resizebox{\linewidth}{!}{%
 \begin{tabular}{@{}lcccccccc@{}}
 \toprule
  & \multicolumn{2}{c}{Oscillation 1} & \multicolumn{2}{c}{Oscillation 2} & \multicolumn{2}{c}{E. coli growth} & \multicolumn{2}{c}{Stress--Strain} \\
 \cmidrule(lr){2-3} \cmidrule(lr){4-5} \cmidrule(lr){6-7} \cmidrule(lr){8-9}
 Method & ID & OOD & ID & OOD & ID & OOD & ID & OOD \\
 \midrule
-GPlearn & 1.55e-02 & 5.57e-01 & 7.55e-01 & 3.19e+00 & 1.08e+00 & 1.04e+00 & 1.06e-01 & 4.09e-01 \\
-NeSymReS & 4.70e-03 & 5.38e-01 & 2.49e-01 & 6.47e-01 & N/A & N/A & 7.93e-01 & 6.38e-01 \\
-E2E & 8.20e-03 & 3.72e-01 & 1.40e-01 & 1.91e-01 & 6.32e-01 & 1.45e+00 & 2.26e-01 & 5.87e-01 \\
-DSR & 8.70e-03 & 2.45e-01 & 5.80e-02 & 1.95e-01 & 9.45e-01 & 2.43e+00 & 3.33e-01 & 1.11e+00 \\
-uDSR & 3.00e-04 & 7.00e-04 & 3.20e-03 & 1.50e-03 & 3.32e-01 & 5.46e+00 & 5.02e-02 & 1.76e-01 \\
-PySR & 9.00e-04 & 3.11e-01 & 2.00e-04 & 9.80e-03 & 3.76e-02 & 1.01e+00 & 3.31e-02 & 1.30e-01 \\
-LLM-SR (Mixtral) & 7.89e-08 & 2.00e-04 & 3.00e-03 & 2.91e-02 & 2.60e-03 & 3.70e-03 & 1.62e-02 & 9.46e-02 \\
-LLM-SR (GPT-3.5) & 4.65e-07 & 5.00e-04 & 2.12e-07 & 3.81e-05 & 2.14e-02 & 2.64e-02 & 2.10e-02 & 5.16e-02 \\
+GPlearn & $1.55\times10^{-2}$ & $5.57\times10^{-1}$ & $7.55\times10^{-1}$ & $3.19\times10^{0}$ & $1.08\times10^{0}$ & $1.04\times10^{0}$ & $1.06\times10^{-1}$ & $4.09\times10^{-1}$ \\
+NeSymReS & $4.70\times10^{-3}$ & $5.38\times10^{-1}$ & $2.49\times10^{-1}$ & $6.47\times10^{-1}$ & N/A & N/A & $7.93\times10^{-1}$ & $6.38\times10^{-1}$ \\
+E2E & $8.20\times10^{-3}$ & $3.72\times10^{-1}$ & $1.40\times10^{-1}$ & $1.91\times10^{-1}$ & $6.32\times10^{-1}$ & $1.45\times10^{0}$ & $2.26\times10^{-1}$ & $5.87\times10^{-1}$ \\
+DSR & $8.70\times10^{-3}$ & $2.45\times10^{-1}$ & $5.80\times10^{-2}$ & $1.95\times10^{-1}$ & $9.45\times10^{-1}$ & $2.43\times10^{0}$ & $3.33\times10^{-1}$ & $1.11\times10^{0}$ \\
+uDSR & $3.00\times10^{-4}$ & $7.00\times10^{-4}$ & $3.20\times10^{-3}$ & $1.50\times10^{-3}$ & $3.32\times10^{-1}$ & $5.46\times10^{0}$ & $5.02\times10^{-2}$ & $1.76\times10^{-1}$ \\
+PySR & $9.00\times10^{-4}$ & $3.11\times10^{-1}$ & $2.00\times10^{-4}$ & $9.80\times10^{-3}$ & $3.76\times10^{-2}$ & $1.01\times10^{0}$ & $3.31\times10^{-2}$ & $1.30\times10^{-1}$ \\
+LLM-SR (Mixtral) & $7.89\times10^{-8}$ & $2.00\times10^{-4}$ & $3.00\times10^{-3}$ & $2.91\times10^{-2}$ & $2.60\times10^{-3}$ & $3.70\times10^{-3}$ & $1.62\times10^{-2}$ & $9.46\times10^{-2}$ \\
+LLM-SR (GPT-3.5) & $4.65\times10^{-7}$ & $5.00\times10^{-4}$ & $2.12\times10^{-7}$ & $3.81\times10^{-5}$ & $2.14\times10^{-2}$ & $2.64\times10^{-2}$ & $2.10\times10^{-2}$ & $5.16\times10^{-2}$ \\
 \midrule
 \tabrows{tab_benchmark_local}
 \bottomrule
-\end{tabular}
+\end{tabular}%
+}
 \end{table*}
 
 Table~\ref{tab:benchmark_results} compares the local runs with the published values. With 10{,}000 samples, Mistral-7B reaches an ID/OOD NMSE of $8.61\times10^{-8}/1.73\times10^{-4}$ on Oscillation~1 without RAG and $4.70\times10^{-8}/2.17\times10^{-4}$ with RAG, the same order as Mixtral ($7.89\times10^{-8}/2\times10^{-4}$). On Oscillation~2 the 10K run reaches $9.62\times10^{-10}/1.38\times10^{-10}$, below both published LLM-SR results, and on Stress--Strain $0.0291/0.0993$, close to Mixtral. E.~coli growth is the exception: the 10K run fits the training range (ID 0.279) but its OOD NMSE is 25.1, far above every published method. With 1{,}000 samples the ID NMSE on the oscillators is three to five orders of magnitude higher than with 10{,}000.

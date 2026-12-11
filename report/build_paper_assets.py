@@ -254,7 +254,7 @@ BUDGETS = {101: "100", 1001: "1K", 10001: "10K"}
 
 
 def _sci(v) -> str:
-    return "--" if v is None or not np.isfinite(v) else f"{v:.2e}"
+    return E.fmt_sci_tex(v, 3)
 
 
 def build_benchmark_table(df) -> None:
@@ -356,7 +356,7 @@ def _bold_min(values: list[list[float]], fmt) -> list[list[str]]:
         best = np.nanmin(col)
         for i in range(arr.shape[0]):
             if np.isfinite(arr[i, j]) and cells[i][j] == fmt(best):
-                cells[i][j] = f"\\textbf{{{cells[i][j]}}}"
+                cells[i][j] = f"{{\\boldmath{cells[i][j]}}}"
     return cells
 
 
@@ -1181,6 +1181,9 @@ def main() -> None:
     build_run_config()
     if args.all_benchmark_runs:
         summarize_benchmark_runs()
+    elif (AUDIT / "benchmark_local_runs.csv").is_file():
+        import pandas as pd
+        build_benchmark_table(pd.read_csv(AUDIT / "benchmark_local_runs.csv"))
 
 
 if __name__ == "__main__":

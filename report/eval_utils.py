@@ -475,15 +475,14 @@ def load_baselines(sections: dict[str, str]) -> dict[str, BaselineModel]:
 # Formatting helpers
 # --------------------------------------------------------------------------
 def fmt_sci_tex(value: float, digits: int = 3) -> str:
-    """3 s.f.; plain decimal in [1e-3, 1e3), otherwise ``$m\\times10^{e}$``."""
+    """Scientific notation with a fixed mantissa: ``$m.mm\\times10^{e}$`` (``digits`` s.f.).
+
+    Every value, including those between 1e-3 and 1e3, uses the same form so
+    that a column never mixes plain decimals and powers of ten.
+    """
     if value is None or not np.isfinite(value):
         return "--"
     if value == 0:
-        return "0"
-    a = abs(value)
-    if 1e-3 <= a < 1e3:
-        s = f"{value:#.{digits}g}"
-        return s.rstrip(".")
+        return f"${0:.{digits - 1}f}$"
     mant, exp = f"{value:.{digits - 1}e}".split("e")
-    mant = mant.rstrip("0").rstrip(".")
     return f"${mant}\\times10^{{{int(exp)}}}$"

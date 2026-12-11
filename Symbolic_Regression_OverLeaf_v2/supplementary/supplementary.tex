@@ -52,6 +52,7 @@ Table~\ref{tab:otft_rmse} gives the RMSE of $\log_{10}(|I_D|/\mathrm{A})$ for ev
 \caption{RMSE of $\log_{10}(|I_D|/\mathrm{A})$ in decades (lower is better; best per column in bold). Rows as in the NMSE table of the paper.}
 \label{tab:otft_rmse}
 \footnotesize
+\resizebox{\linewidth}{!}{%
 \begin{tabular}{@{}lcccccccc@{}}
 \toprule
  & \multicolumn{2}{c}{Org1} & \multicolumn{2}{c}{Org2} & \multicolumn{2}{c}{Org3} & \multicolumn{2}{c}{Org4} \\
@@ -60,7 +61,8 @@ Method & ID & OOD & ID & OOD & ID & OOD & ID & OOD \\
 \midrule
 \tabrows{tab_otft_rmse}
 \bottomrule
-\end{tabular}
+\end{tabular}%
+}
 \end{table}
 
 \begin{table}[h]
@@ -68,6 +70,7 @@ Method & ID & OOD & ID & OOD & ID & OOD & ID & OOD \\
 \caption{Two-sample Kolmogorov--Smirnov statistic $D$ between predicted and simulated $\log_{10}(|I_D|/\mathrm{A})$ over all points of each split (lower is better; best per column in bold).}
 \label{tab:otft_ks}
 \footnotesize
+\resizebox{\linewidth}{!}{%
 \begin{tabular}{@{}lcccccccc@{}}
 \toprule
  & \multicolumn{2}{c}{Org1} & \multicolumn{2}{c}{Org2} & \multicolumn{2}{c}{Org3} & \multicolumn{2}{c}{Org4} \\
@@ -76,7 +79,8 @@ Method & ID & OOD & ID & OOD & ID & OOD & ID & OOD \\
 \midrule
 \tabrows{tab_otft_ks}
 \bottomrule
-\end{tabular}
+\end{tabular}%
+}
 \end{table}
 
 \section{Predicted Distributions}
