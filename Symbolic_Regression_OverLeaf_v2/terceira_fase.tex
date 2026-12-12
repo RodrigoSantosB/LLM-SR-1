@@ -209,7 +209,7 @@ Org & $V_{th0}$ (V) & $N$ & $L$ & $V_{crit}$ (V) & $I_{leak}$ (A) & Curves & OOD
 
 PySR (50 iterations, 6 populations of 30, maximum size 18), gplearn, and a DEAP genetic program (20 generations, population 300) were run once per device with the operators $\{+,-,\times,\div\}$. These budgets are far below the $2\times10^{6}$ iterations of the original paper, so the baselines indicate what each method reaches with a small search. We report the NMSE, $\mathrm{MSE}/\mathrm{Var}(y)$ over all points of a split (the metric of \cite{shojaee2025llm}), and the RMSE of $\log_{10}|I_D|$ in decades of current.
 
-On the p-OTFTs, an initial LLM-SR run per device (100 samples, no RAG, served like the benchmarks) was followed by a controlled comparison: Mistral-7B and Qwen4-35B-A3B, without and with RAG, at 100 and 1{,}000 samples, with seed 7 and one run per configuration and device, 32 runs in total.
+On the p-OTFTs, an initial LLM-SR run per device (Mistral-7B served as for the benchmarks, 100 samples, no RAG) was followed by a controlled comparison: Mistral-7B and Qwen4-35B-A3B, without and with RAG, at 100 and 1{,}000 samples, with seed 7 and one run per configuration and device, 32 runs in total.
 
 \section{Results}
 \label{sec:results}
@@ -263,7 +263,7 @@ Fig.~\ref{fig:convergence}(a) shows that both 10K Oscillation~1 runs fall below 
 
 \begin{table*}[t]
 \centering
-\caption{NMSE of $\log_{10}(|I_D|/\mathrm{A})$ on the synthetic p-OTFTs (best per column in bold). One run per method and device. Initial run: 100 samples, no RAG, Mistral-7B (inferred). Other LLM-SR rows: 100 samples unless marked 1K. RMSE in decades: \supp{S2}.}
+\caption{NMSE of $\log_{10}(|I_D|/\mathrm{A})$ on the synthetic p-OTFTs (best per column in bold). One run per method and device. Initial run: 100 samples, no RAG, Mistral-7B. Other LLM-SR rows: 100 samples unless marked 1K. RMSE in decades: \supp{S2}.}
 \label{tab:otft_results}
 \footnotesize
 \resizebox{\textwidth}{!}{%
@@ -341,7 +341,7 @@ We applied the same consistency check to every method: on a grid of $200\times60
 
 \emph{Cost of local serving.} The 32 controlled runs ran on one workstation (Intel i7-10700K, 30~GB of RAM, RTX~4060 with 8~GB) and took 32~h in total. A 1K run issued 1{,}000 requests with about $1.5\times10^{6}$ prompt and $0.35\times10^{6}$ completion tokens, which gives the volume needed to price the same search on a hosted API. Generation set the run time: program evaluation, including the BFGS fits, took 2--7\% of the wall time of a 1K run. Mistral-7B fits in the 8~GB of VRAM and generated a median of 42 tokens/s per request at 1K. The 4-bit Qwen4-35B-A3B file occupies 32~GB, so part of its weights is served from system memory; it generated 16 tokens/s, a speed its sparse activation of 3B parameters per token keeps usable despite the offloading, and its runs took about three times as long as Mistral's.
 
-\emph{Limitations.} All p-OTFT data come from the simulator that defines the targets, so a low error shows that an expression approximates this simulator over the sampled range; it does not show that a physical law was discovered. Each configuration was run once, so no confidence interval can be given. The two LLMs differ in size and quantization (Table~\ref{tab:run_config}), so the gap between them is not attributable to model quality alone. On Org3 three test-ID output curves differ from training curves by less than 0.002 decade, which makes that ID split easier than intended. The LLM and sampling settings of the benchmark and initial p-OTFT runs were not logged; they are inferred from the operator's records, the server the runs called, and their generation time per sample. A threat-by-threat analysis is in \supp{S5}.
+\emph{Limitations.} All p-OTFT data come from the simulator that defines the targets, so a low error shows that an expression approximates this simulator over the sampled range; it does not show that a physical law was discovered. Each configuration was run once, so no confidence interval can be given. The two LLMs differ in size and quantization (Table~\ref{tab:run_config}), so the gap between them is not attributable to model quality alone. On Org3 three test-ID output curves differ from training curves by less than 0.002 decade, which makes that ID split easier than intended. The benchmark and initial p-OTFT runs did not log their settings: the operator confirmed the LLM, and the quantization and GPU are inferred from the operator's records. A threat-by-threat analysis is in \supp{S5}.
 
 \section{Conclusion}
 \label{sec:conclusion}
