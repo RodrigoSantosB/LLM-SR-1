@@ -154,7 +154,7 @@ Retrieval-augmented generation (RAG) is optional. A fixed arXiv query per task r
 
 \begin{table*}[t]
 \centering
-\caption{LLMs, sampling settings, and hardware. All runs: four samples per prompt, 30~s evaluation timeout. --: no fixed context slot. $^\dagger$Inferred from the operator's records (\supp{S6}). $^\ast$Server defaults; the client sent no sampling values.}
+\caption{LLMs, sampling settings, and hardware. All runs: four samples per prompt, 30~s evaluation timeout. --: no fixed context slot. $^\ast$Server defaults; the client sent no sampling values.}
 \label{tab:run_config}
 \footnotesize
 \setlength{\tabcolsep}{3pt}
@@ -341,7 +341,7 @@ We applied the same consistency check to every method: on a grid of $200\times60
 
 \emph{Cost of local serving.} The 32 controlled runs ran on one workstation (Intel i7-10700K, 30~GB of RAM, RTX~4060 with 8~GB) and took 32~h in total. A 1K run issued 1{,}000 requests with about $1.5\times10^{6}$ prompt and $0.35\times10^{6}$ completion tokens, which gives the volume needed to price the same search on a hosted API. Generation set the run time: program evaluation, including the BFGS fits, took 2--7\% of the wall time of a 1K run. Mistral-7B fits in the 8~GB of VRAM and generated a median of 42 tokens/s per request at 1K. The 4-bit Qwen4-35B-A3B file occupies 32~GB, so part of its weights is served from system memory; it generated 16 tokens/s, a speed its sparse activation of 3B parameters per token keeps usable despite the offloading, and its runs took about three times as long as Mistral's.
 
-\emph{Limitations.} All p-OTFT data come from the simulator that defines the targets, so a low error shows that an expression approximates this simulator over the sampled range; it does not show that a physical law was discovered. Each configuration was run once, so no confidence interval can be given. The two LLMs differ in size and quantization (Table~\ref{tab:run_config}), so the gap between them is not attributable to model quality alone. On Org3 three test-ID output curves differ from training curves by less than 0.002 decade, which makes that ID split easier than intended. The benchmark and initial p-OTFT runs did not log their settings: the operator confirmed the LLM, and the quantization and GPU are inferred from the operator's records. A threat-by-threat analysis is in \supp{S5}.
+\emph{Limitations.} All p-OTFT data come from the simulator that defines the targets, so a low error shows that an expression approximates this simulator over the sampled range; it does not show that a physical law was discovered. Each configuration was run once, so no confidence interval can be given. The two LLMs differ in size and quantization (Table~\ref{tab:run_config}), so the gap between them is not attributable to model quality alone. On Org3 three test-ID output curves differ from training curves by less than 0.002 decade, which makes that ID split easier than intended. The benchmark and initial p-OTFT runs did not log their settings; the LLM, quantization, and GPU were confirmed by the operator, and the sampling settings are the server defaults. A threat-by-threat analysis is in \supp{S5}.
 
 \section{Conclusion}
 \label{sec:conclusion}
